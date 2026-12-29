@@ -1,0 +1,48 @@
+/* nsgHome – the accent (a warm brown, white on it 6.1:1) and the little that only this app draws. */
+[data-app="nsghome"] { --mat-app-accent: #9a5412; }
+
+/* Nothing to say: no empty line above the form either. */
+.validation-summary-valid { display: none; }
+
+.nsh-pair { display: grid; gap: var(--mat-space-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
+.nsh-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-2); }
+.nsh-inline { display: inline; margin: 0; }
+.nsh-head-actions { margin-left: auto; }
+@media (max-width: 600px) { .mat-page__head:has(.nsh-head-actions) { flex-direction: column; } .nsh-head-actions { margin-left: 0; } }
+
+/* The overview: rooms one below the other, their devices side by side where there is space. */
+.nsh-place { margin: var(--mat-space-3) 0 0; font-size: var(--mat-fs-xl); }
+.nsh-room { display: grid; gap: var(--mat-space-3); }
+.nsh-room__name { margin: 0; font-size: var(--mat-fs-lg); }
+.nsh-devices { display: grid; gap: var(--mat-gap); align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); }
+
+.nsh-device .mat-card__title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.nsh-device__busy { order: 1; }
+.nsh-device__switch { order: 2; }
+.nsh-status { display: grid; gap: 2px; min-height: calc(1.5 * (var(--mat-fs-lg) + var(--mat-fs-md)) + 2px); align-content: start; }
+.nsh-status strong { font-size: var(--mat-fs-lg); }
+.nsh-status span:empty { display: none; }
+
+/* Up, stop, down: the buttons one hits in passing share the whole width. */
+.nsh-move { display: flex; width: 100%; }
+.nsh-move > .mat-btn { flex: 1 1 0; min-width: 0; min-height: var(--mat-control-h-lg); }
+
+.nsh-slider__head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--mat-space-2); }
+.nsh-slider__head output { font-variant-numeric: tabular-nums; }
+.nsh-slider__ends { display: flex; justify-content: space-between; color: var(--mat-text-muted); font-size: var(--mat-fs-xs); }
+.nsh-device .mat-range { touch-action: pan-y; }
+.nsh-device .mat-range:disabled { opacity: .5; cursor: not-allowed; }
+
+/* The modes of an air conditioner: symbol above word, so five fit side by side on a phone. */
+.nsh-modes { display: flex; width: 100%; }
+.nsh-modes > .mat-seg__btn { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 2px; justify-content: center; padding: var(--mat-space-2) 2px; font-size: var(--mat-fs-xs); }
+.nsh-modes > .mat-seg__btn .mat-icon { font-size: 1.15rem; }
+.nsh-modes > .mat-seg__btn:disabled { opacity: .5; cursor: not-allowed; }
+
+.nsh-filter { display: grid; gap: var(--mat-space-3); align-items: end; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
+.nsh-narrow { max-width: 42rem; }
+.nsh-room-row { display: flex; gap: var(--mat-space-2); align-items: center; }
+.nsh-room-row form:first-child { display: flex; flex: 1 1 auto; gap: var(--mat-space-2); min-width: 0; }
+.nsh-room-row .mat-input { min-width: 0; }
+.nsh-hit { width: 100%; text-align: left; font: inherit; cursor: pointer; }
+.nsh-hit.is-active { background: var(--mat-accent-soft-strong); }

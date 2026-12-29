@@ -1,0 +1,69 @@
+@page
+@model HistoryModel
+@{
+    ViewData["Title"] = "Verlauf";
+    ViewData["Sub"] = $"Was wann warum passiert ist. Einträge werden nach {Model.KeepDays} Tagen gelöscht.";
+    ViewData["Crumbs"] = new List<(string, string?)> { ("Verlauf", null) };
+    var more = Url.Page("/History", new { Model.Device, Model.Source, Day = Model.Day?.ToString("yyyy-MM-dd"), Before = Model.Entries.LastOrDefault()?.Id });
+}
+
+<div class="mat-stack">
+    <form method="get" class="nsh-filter">
+        <div class="mat-field">
+            <label class="mat-label" for="device">Gerät</label>
+            <select class="mat-select" id="device" name="Device">
+                <option value="">Alle</option>
+                @foreach (var device in Model.Devices) { <option value="@device.Id" selected="@(Model.Device == device.Id)">@device.Name</option> }
+            </select>
+        </div>
+        <div class="mat-field">
+            <label class="mat-label" for="source">Auslöser</label>
+            <select class="mat-select" id="source" name="Source">
+                <option value="">Alle</option>
+                @foreach (var source in Enum.GetValues<EntrySource>()) { <option value="@source" selected="@(Model.Source == source)">@Words.Of(source)</option> }
+            </select>
+        </div>
+        <div class="mat-field">
+            <label class="mat-label" for="day">Tag</label>
+            <input class="mat-input" type="date" id="day" name="Day" value="@Model.Day?.ToString("yyyy-MM-dd")" />
+        </div>
+        <div class="nsh-foot">
+            <button type="submit" class="mat-btn mat-btn--secondary">@Ui.Icon("filter")<span>Filtern</span></button>
+            @if (Model.Filtered) { <a class="mat-btn mat-btn--ghost" href="/History">Zurücksetzen</a> }
+        </div>
+    </form>
+
+    @if (Model.Entries.Count == 0)
+    {
+        <div class="mat-empty mat-empty--framed">
+            <span class="mat-empty__icon">@Ui.Icon("clock")</span>
+            <div class="mat-empty__title">@(Model.Filtered || Model.Before is not null ? "Nichts gefunden" : "Noch nichts passiert")</div>
+            <p>@(Model.Filtered || Model.Before is not null ? "Zu dieser Auswahl gibt es keine Einträge." : "Sobald ein Gerät bedient wird, steht es hier – auch wenn es am Wandschalter war.")</p>
+        </div>
+    }
+    else
+    {
+        <div class="mat-table-wrap">
+            <table class="mat-table">
+                <caption class="mat-sr-only">Verlauf, das Neueste zuerst</caption>
+                <thead><tr><th scope="col">Zeit</th><th scope="col">Gerät</th><th scope="col">Was</th><th scope="col">Auslöser</th><th scope="col">Ergebnis</th></tr></thead>
+                <tbody>
+                    @foreach (var entry in Model.Entries)
+                    {
+                        <tr>
+                            <td data-label="Zeit" class="mat-text-nowrap">@Ui.Moment(entry.AtUtc)</td>
+                            <td data-label="Gerät" class="mat-table__primary">@entry.Subject</td>
+                            <td data-label="Was"><div>@entry.Text@if (entry.Detail is { } detail) { <div class="mat-muted mat-small">@detail</div> }</div></td>
+                            <td data-label="Auslöser">@Words.Of(entry.Source)@if (entry.Person is { } person) { <text> (@person)</text> }</td>
+                            <td data-label="Ergebnis">@(entry.Outcome == EntryOutcome.Note ? "–" : Ui.Outcome(entry.Outcome))</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="nsh-foot">
+            @if (Model.Before is not null) { <a class="mat-btn mat-btn--ghost" href="@Url.Page("/History", new { Model.Device, Model.Source, Day = Model.Day?.ToString("yyyy-MM-dd"), Before = (int?)null })">Zum Neuesten</a> }
+            @if (Model.HasMore) { <a class="mat-btn mat-btn--secondary" href="@more">Ältere Einträge</a> }
+        </div>
+    }
+</div>

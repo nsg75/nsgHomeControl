@@ -1,0 +1,92 @@
+using Microsoft.EntityFrameworkCore;
+using NsgHome.Connectors;
+using NsgHome.Connectors.Weather;
+using NsgHome.Web.Data;
+using NsgHome.Web.Infrastructure;
+
+namespace NsgHome.Web.Home;
+
+/// <summary>A device as the overview shows it; the page asks for this every few seconds.</summary>
+/// <param name="Note">What stands in the way or is worth knowing, under the state.</param>
+/// <param name="Ready">False: it cannot be operated right now.</param>
+public sealed record DeviceView(int Id, string Status, string? Note, bool Busy, bool Ready, int? Position, int? Slats, bool? On, AcMode? Mode, int? Target,
+    FanLevel? Fan, AirFlow? Air, string? Climate);
+
+/// <summary>A device with what its card needs once.</summary>
+public sealed record DeviceCard(int Id, string Name, DeviceKind Kind, DeviceFeatures Can, DeviceView Now);
+
+public sealed record RoomCards(string Name, IReadOnlyList<DeviceCard> Devices);
+
+public sealed record PlaceCards(int? Id, string Name, WeatherReport? Weather, IReadOnlyList<RoomCards> Rooms);
+
+/// <summary>A system that does not work right now, in a sentence.</summary>
+public sealed record SystemNotice(string Name, string Text, bool Refused);
+
+public sealed record Overview(IReadOnlyList<PlaceCards> Places, IReadOnlyList<SystemNotice> Notices, bool HasPlace, bool HasSystem)
+{
+    public IEnumerable<DeviceCard> Cards => Places.SelectMany(p => p.Rooms).SelectMany(r => r.Devices);
+
+    /// <summary>Changes when a device, a name or a room does: then the page has to be built again.</summary>
+    public string Layout => Stamp(string.Join('|', Places.SelectMany(p => p.Rooms.SelectMany(r => r.Devices.Select(d => $"{p.Name}/{r.Name}/{d.Id}/{d.Name}/{d.Kind}/{HomeJson.Write(d.Can)}")))));
+
+    /// <summary>Changes when the weather or a notice does.</summary>
+    public string Top => Stamp(string.Join('|', Places.Select(p => $"{p.Id}{p.Weather?.At.Ticks}").Concat(Notices.Select(n => n.Name + n.Text))));
+
+    private static string Stamp(string text) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..16];
+}
+
+/// <summary>Puts the overview together: the devices by place and room, their states, the weather and the systems that do not work.</summary>
+public sealed class HomeViewer(AppDbContext db, HomeState state)
+{
+    public async Task<Overview> ReadAsync(CancellationToken ct)
+    {
+        var places = await db.Places.AsNoTracking().Include(p => p.Rooms).OrderBy(p => p.Name).ToListAsync(ct);
+        var systems = await db.Systems.AsNoTracking().OrderBy(s => s.Name).ToListAsync(ct);
+        var devices = await db.Devices.AsNoTracking().Where(d => !d.Hidden && !d.Gone).ToListAsync(ct);
+        var cards = devices.Select(d => (d.RoomId, Card: CardOf(d))).OrderBy(d => Order(d.Card.Kind)).ThenBy(d => d.Card.Name, StringComparer.Create(Ui.De, true)).ToList();
+
+        var result = places.Select(p => new PlaceCards(p.Id, p.Name, state.Weather(p.Id), [.. p.Rooms.OrderBy(r => r.Name, StringComparer.Create(Ui.De, true))
+            .Select(r => new RoomCards(r.Name, [.. cards.Where(c => c.RoomId == r.Id).Select(c => c.Card)])).Where(r => r.Devices.Count > 0)])).ToList();
+        if (cards.Where(c => c.RoomId is null).Select(c => c.Card).ToList() is { Count: > 0 } homeless)
+        {
+            var rest = new RoomCards("Ohne Raum", homeless);
+            // With one place there is no doubt where they are.
+            if (result.Count == 1) result[0] = result[0] with { Rooms = [.. result[0].Rooms, rest] };
+            else result.Add(new PlaceCards(null, "Ohne Ort", null, [rest]));
+        }
+
+        return new Overview(result, [.. systems.Select(Notice).OfType<SystemNotice>()], places.Count > 0, systems.Count > 0);
+    }
+
+    private SystemNotice? Notice(HomeSystem system) => state.System(system.Id) switch
+    {
+        { Phase: SystemPhase.Refused } s => new SystemNotice(system.Name, s.Message ?? "Die Anmeldung wurde abgelehnt.", true),
+        { Phase: SystemPhase.Waiting } s => new SystemNotice(system.Name, $"{s.Message}{(s.NextTryUtc is { } next ? $" Nächster Versuch um {Ui.Moment(next)}." : "")}", false),
+        _ => null,
+    };
+
+    private DeviceCard CardOf(Device device)
+    {
+        var can = HomeJson.Read<DeviceFeatures>(device.Features);
+        return new DeviceCard(device.Id, device.Name, device.Kind, can, ViewOf(device, can));
+    }
+
+    private DeviceView ViewOf(Device device, DeviceFeatures can)
+    {
+        var live = state.Device(device.Id);
+        var now = live?.State ?? HomeJson.Read<DeviceState>(device.State);
+        var phase = state.System(device.SystemId)?.Phase;
+        var online = phase == SystemPhase.Online;
+        var busy = live?.OrderId is not null;
+        var note = !online ? $"{(phase == SystemPhase.Connecting ? "Verbindet sich" : "Nicht verbunden")}{(live?.AtUtc is { } at ? $", Stand von {Ui.Moment(at)}" : "")}"
+            : live?.Available != true ? "Nicht erreichbar"
+            : now.LockedBy is { } lockedBy ? $"Gesperrt durch: {lockedBy}"
+            : busy ? can.Power ? "Wird übernommen …" : "Fährt …"
+            : null;
+        var climate = string.Join(" · ", new[] { now.Indoor is { } i ? $"Raum {i} °C" : null, now.Outdoor is { } o ? $"außen {o} °C" : null }.OfType<string>());
+        return new DeviceView(device.Id, Words.State(can, now), note, busy, online && live?.Available == true, now.Position, now.Slats, now.On, now.Mode, now.Target,
+            now.Fan, now.Air, climate.Length > 0 ? climate : null);
+    }
+
+    private static int Order(DeviceKind kind) => kind switch { DeviceKind.Blind => 0, DeviceKind.Shutter => 1, DeviceKind.AirConditioner => 2, _ => 3 };
+}

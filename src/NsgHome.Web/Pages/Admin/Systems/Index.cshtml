@@ -1,0 +1,62 @@
+@page
+@model NsgHome.Web.Pages.Admin.Systems.IndexModel
+@{
+    ViewData["Title"] = "Systeme";
+    ViewData["Sub"] = "Die Konten der Hersteller, über die nsgHome deine Geräte erreicht. Fällt eines aus, laufen die anderen weiter.";
+    ViewData["Crumbs"] = new List<(string, string?)> { ("Systeme", null) };
+}
+@section Head {
+    @if (Model.Waiting) { <meta http-equiv="refresh" content="3" /> }
+}
+
+<div class="mat-stack">
+    <partial name="_Messages" />
+    @foreach (var row in Model.Systems)
+    {
+        var status = row.Status;
+        <section class="mat-card" aria-labelledby="system-@row.System.Id">
+            <div class="mat-card__head">
+                @Ui.Icon(row.Type?.Icon ?? "plug")
+                <h2 class="mat-card__title" id="system-@row.System.Id">@row.System.Name</h2>
+                @switch (status?.Phase)
+                {
+                    case SystemPhase.Online: <span class="mat-pill mat-pill--ok">Verbunden</span> break;
+                    case SystemPhase.Waiting: <span class="mat-pill mat-pill--warn">Nicht erreichbar</span> break;
+                    case SystemPhase.Refused: <span class="mat-pill mat-pill--error">Anmeldung abgelehnt</span> break;
+                    default: <span class="mat-pill mat-pill--info mat-pill--busy">Verbindet sich</span> break;
+                }
+            </div>
+            <div class="mat-card__body mat-stack">
+                @if (status?.Message is { } message)
+                {
+                    <div class="mat-alert @(status.Phase == SystemPhase.Refused ? "mat-alert--danger" : "mat-alert--warning")">@Ui.Icon("alert")<div class="mat-alert__body">
+                        @message
+                        @if (status.NextTryUtc is { } next) { <text>Nächster Versuch um @Ui.Moment(next).</text> }
+                        @if (status.Phase == SystemPhase.Refused) { <text>nsgHome versucht es nicht von selbst weiter, damit das Konto nicht gesperrt wird.</text> }
+                    </div></div>
+                }
+                <dl class="mat-kv">
+                    <dt>Art</dt><dd>@(row.Type?.Name ?? row.System.Type)</dd>
+                    <dt>Geräte</dt><dd>@row.Devices</dd>
+                    @if (status is { Phase: SystemPhase.Online }) { <dt>Verbunden seit</dt><dd>@Ui.Moment(status.SinceUtc)</dd> }
+                </dl>
+            </div>
+            <div class="mat-card__foot nsh-foot">
+                <a class="mat-btn mat-btn--secondary" href="/Admin/Systems/Edit/@row.System.Id">@Ui.Icon("edit")<span>Bearbeiten</span></a>
+                <form method="post" asp-page-handler="Connect" class="nsh-inline"><input type="hidden" name="id" value="@row.System.Id" /><button type="submit" class="mat-btn mat-btn--ghost">@Ui.Icon("refresh")<span>Neu verbinden</span></button></form>
+            </div>
+        </section>
+    }
+
+    <section class="mat-card" aria-labelledby="add">
+        <div class="mat-card__head">@Ui.Icon("plus")<h2 class="mat-card__title" id="add">System hinzufügen</h2></div>
+        <div class="mat-card__body">
+            <ul class="mat-listgroup mat-listgroup--flush">
+                @foreach (var type in Model.Types)
+                {
+                    <li><a class="mat-listgroup__item" href="/Admin/Systems/Edit?type=@type.Id">@Ui.Icon(type.Icon)<span class="mat-listgroup__text"><strong>@type.Name</strong><small>@type.Description</small></span>@Ui.Icon("chevron-right")</a></li>
+                }
+            </ul>
+        </div>
+    </section>
+</div>

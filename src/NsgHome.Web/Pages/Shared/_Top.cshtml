@@ -1,0 +1,52 @@
+@using NsgHome.Connectors.Weather
+@model Overview
+@{
+    var admin = User.IsInRole(Roles.Admin);
+    var now = DateTimeOffset.UtcNow;
+}
+@foreach (var notice in Model.Notices)
+{
+    <div class="mat-alert @(notice.Refused ? "mat-alert--danger" : "mat-alert--warning")">@Ui.Icon("alert")<div class="mat-alert__body"><strong>@notice.Name ist nicht verbunden.</strong> @notice.Text @if (admin) { <a href="/Admin/Systems">Zu den Systemen</a> }</div></div>
+}
+@foreach (var place in Model.Places.Where(p => p.Id is not null))
+{
+    var weather = place.Weather;
+    <section class="mat-card" aria-label="Wetter in @place.Name">
+        <div class="mat-card__head">@Ui.Icon(weather?.Forecast is { IsDay: false } ? "moon" : "sun")<h2 class="mat-card__title">@place.Name</h2></div>
+        <div class="mat-card__body mat-stack">
+            @if (weather is null)
+            {
+                <p class="mat-muted mat-m-0">Das Wetter wird geladen …</p>
+            }
+            else
+            {
+                @foreach (var alert in weather.AlertsAt(now))
+                {
+                    <div class="mat-alert @(alert.Severity is "severe" or "extreme" ? "mat-alert--danger" : "mat-alert--warning")">
+                        @Ui.Icon("alert")
+                        <div class="mat-alert__body">
+                            <strong>@alert.Headline</strong>
+                            <div class="mat-small">@(alert.From is { } from ? "Ab " + Ui.Moment(from) : "Ab sofort")@(alert.Until is { } until ? ", bis " + Ui.Moment(until) : "")</div>
+                            @if (alert.Text is { } text) { <details class="mat-small"><summary>Text der Warnung</summary>@text</details> }
+                        </div>
+                    </div>
+                }
+                @if (weather.Alerts is null)
+                {
+                    <div class="mat-alert mat-alert--warning">@Ui.Icon("alert")<div class="mat-alert__body">Amtliche Warnungen lassen sich gerade nicht abrufen. Es kann also eine geben, die hier fehlt.</div></div>
+                }
+                <div class="mat-stats">
+                    <div class="mat-stat"><span class="mat-stat__icon">@Ui.Icon("cloud")</span><span class="mat-stat__label">Jetzt</span><span class="mat-stat__value">@Ui.Whole(weather.Temperature, "°C")</span><span class="mat-stat__delta">@WeatherReport.Describe(weather.Forecast?.Code)</span></div>
+                    <div class="mat-stat"><span class="mat-stat__icon">@Ui.Icon("wind")</span><span class="mat-stat__label">Böen</span><span class="mat-stat__value">@Ui.Whole(weather.Gust, "km/h")</span><span class="mat-stat__delta">@(weather.GustWithin(6) is { } later ? "bis " + Ui.Whole(later, "km/h") + " in 6 Std." : "")</span></div>
+                    @* On a phone the devices come first: the two values that decide something are enough there. *@
+                    <div class="mat-stat mat-hide-sm"><span class="mat-stat__icon">@Ui.Icon("arrow-up")</span><span class="mat-stat__label">Heute</span><span class="mat-stat__value">@Ui.Whole(weather.Forecast?.MaxToday, "°C")</span><span class="mat-stat__delta">Tief @Ui.Whole(weather.Forecast?.MinToday, "°C")</span></div>
+                    <div class="mat-stat mat-hide-sm"><span class="mat-stat__icon">@Ui.Icon("sun")</span><span class="mat-stat__label">Sonne</span><span class="mat-stat__value">@Ui.Moment(weather.Forecast?.Sunset)</span><span class="mat-stat__delta">Untergang, Aufgang @Ui.Moment(weather.Forecast?.Sunrise)</span></div>
+                </div>
+                <p class="mat-hint mat-m-0">
+                    Stand @Ui.Moment(weather.At). Vorhersage: <a href="https://open-meteo.com/" target="_blank" rel="noreferrer noopener">Open-Meteo</a> (ICON des DWD)@if (weather.Measurement is { } m) { <text>, Messwerte: @m.Station (@Ui.Whole(m.DistanceKm, "km") entfernt)</text> }, Warnungen: DWD über <a href="https://brightsky.dev/" target="_blank" rel="noreferrer noopener">Bright Sky</a>.
+                    @if (weather.Problems.Count > 0) { <text>@string.Join(" ", weather.Problems)</text> }
+                </p>
+            }
+        </div>
+    </section>
+}

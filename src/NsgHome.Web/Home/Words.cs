@@ -1,0 +1,115 @@
+using NsgHome.Connectors;
+using NsgHome.Web.Data;
+
+namespace NsgHome.Web.Home;
+
+/// <summary>The German words for devices, their states and commands: the same in the overview, in the history and in messages.</summary>
+public static class Words
+{
+    public static string Of(DeviceKind kind) => kind switch
+    {
+        DeviceKind.Blind => "Außenjalousie", DeviceKind.Shutter => "Rollladen", DeviceKind.AirConditioner => "Klimaanlage", _ => "Sonstiges",
+    };
+
+    public static string Icon(DeviceKind kind) => kind switch
+    {
+        DeviceKind.Blind => "blind", DeviceKind.Shutter => "shutter", DeviceKind.AirConditioner => "ac", _ => "sliders",
+    };
+
+    public static string Of(AcMode mode) => mode switch
+    {
+        AcMode.Auto => "Automatik", AcMode.Cool => "Kühlen", AcMode.Heat => "Heizen", AcMode.Dry => "Trocknen", _ => "Lüften",
+    };
+
+    public static string Icon(AcMode mode) => mode switch
+    {
+        AcMode.Auto => "refresh", AcMode.Cool => "snow", AcMode.Heat => "flame", AcMode.Dry => "drop", _ => "wind",
+    };
+
+    public static string Of(FanLevel fan) => fan switch
+    {
+        FanLevel.Auto => "Automatik", FanLevel.Quiet => "Leise", FanLevel.Low => "Stufe 1", FanLevel.MediumLow => "Stufe 2",
+        FanLevel.Medium => "Stufe 3", FanLevel.MediumHigh => "Stufe 4", _ => "Stufe 5",
+    };
+
+    public static string Of(AirFlow air) => air switch
+    {
+        AirFlow.Still => "Steht still", AirFlow.Vertical => "Schwenkt auf und ab", AirFlow.Horizontal => "Schwenkt seitlich", AirFlow.Both => "Schwenkt rundum",
+        _ => $"Feste Stellung {air - AirFlow.Position1 + 1}",
+    };
+
+    public static string Of(EntrySource source) => source switch
+    {
+        EntrySource.App => "In nsgHome", EntrySource.Outside => "Wandschalter oder Hersteller-App", _ => "nsgHome selbst",
+    };
+
+    /// <summary>What a device can do, for the administrator.</summary>
+    public static string Of(DeviceFeatures can)
+    {
+        var parts = new List<string>();
+        if (can.UpDown) parts.Add("hoch und runter");
+        if (can.Position) parts.Add("jede Höhe");
+        if (can.Stop) parts.Add("Stopp");
+        if (can.Slats) parts.Add("Lamellen");
+        if (can.Power) parts.Add("ein und aus");
+        if (can.Modes.Count > 0) parts.Add(string.Join(", ", can.Modes.Select(Of)));
+        if (can.Target is { } r) parts.Add($"{r.Min} bis {r.Max} °C");
+        if (can.Fans.Count > 0) parts.Add($"{can.Fans.Count} Lüfterstufen");
+        if (can.AirFlows.Count > 0) parts.Add("Luftrichtung");
+        return parts.Count == 0 ? "nichts, was nsgHome bedienen kann" : string.Join(", ", parts);
+    }
+
+    /// <summary>A command as the history names it: "Ganz hoch", "Auf 60 %, Lamellen 50 %", "Kühlen, 22 °C".</summary>
+    public static string Of(DeviceCommand command)
+    {
+        if (command.Stop) return "Stopp";
+        var parts = new List<string>();
+        if (command.Position is { } position) parts.Add(position switch { 0 => "Ganz hoch", 100 => "Ganz herunter", _ => $"Auf {position} %" });
+        if (command.Slats is { } slats && command.Position != 0) parts.Add($"Lamellen {slats} %");
+        AddClimate(parts, command.On, command.Mode, command.Target, command.Fan, command.Air);
+        return string.Join(", ", parts);
+    }
+
+    /// <summary>What is different now, in the same words; null when nothing one could operate has changed.</summary>
+    public static string? Change(DeviceState before, DeviceState now)
+    {
+        var parts = new List<string>();
+        // A percent or two is the motor's rounding, not a hand.
+        if (before.Position is { } p && now.Position is { } q && Math.Abs(p - q) > 2) parts.Add(q switch { 0 => "Jetzt oben", 100 => "Jetzt unten", _ => $"Jetzt {q} % unten" });
+        if (before.Slats is { } s && now.Slats is { } r && Math.Abs(s - r) > 2 && now.Position != 0) parts.Add($"Lamellen {r} %");
+        AddClimate(parts, Changed(before.On, now.On), Changed(before.Mode, now.Mode), Changed(before.Target, now.Target), Changed(before.Fan, now.Fan),
+            Changed(before.Air, now.Air));
+        return parts.Count == 0 ? null : string.Join(", ", parts);
+    }
+
+    /// <summary>The state in one line for the overview.</summary>
+    public static string State(DeviceFeatures can, DeviceState state)
+    {
+        if (can.Power)
+        {
+            if (state.On is not { } on) return "Zustand unbekannt";
+            if (!on) return "Aus";
+            var target = state.Target is { } t ? $" auf {t} °C" : "";
+            return state.Mode switch
+            {
+                AcMode.Cool => "Kühlt" + target, AcMode.Heat => "Heizt" + target, AcMode.Dry => "Trocknet", AcMode.Fan => "Lüftet",
+                AcMode.Auto => "Automatik" + (state.Target is { } a ? $", {a} °C" : ""), _ => "Ein",
+            };
+        }
+
+        if (!can.UpDown && !can.Position) return "";
+        var place = state.Position switch { null => can.Reports ? "Position unbekannt" : "Meldet keine Position", 0 => "Oben", 100 => "Unten", var p => $"{p} % unten" };
+        return can.Slats && state.Slats is { } slats && state.Position is > 0 ? $"{place}, Lamellen {slats} %" : place;
+    }
+
+    private static T? Changed<T>(T? before, T? now) where T : struct => before is not null && now is not null && !before.Equals(now) ? now : null;
+
+    private static void AddClimate(List<string> parts, bool? on, AcMode? mode, int? target, FanLevel? fan, AirFlow? air)
+    {
+        if (on is { } power) parts.Add(power ? "Ein" : "Aus");
+        if (mode is { } m) parts.Add(Of(m));
+        if (target is { } t) parts.Add($"{t} °C");
+        if (fan is { } f) parts.Add($"Lüfter {Of(f)}");
+        if (air is { } a) parts.Add($"Luftrichtung: {Of(a).ToLower(Infrastructure.Ui.De)}");
+    }
+}

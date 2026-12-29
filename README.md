@@ -1,0 +1,84 @@
+# nsgHome
+
+Jalousien, Rollläden und Klimaanlage an einer Stelle bedienen. Eine App für MatOS: sieht aus und verhält sich wie die Mat-Apps
+(MatUi, MatPlatform), Anmeldung über MatIdentity.
+
+## Was es kann (Stufe 1)
+
+- **Übersicht** mit Wetter und amtlichen Warnungen, darunter die Geräte nach Räumen. Sie werden dort direkt bedient und zeigen laufend, was sie tun.
+- **TaHoma (Somfy)**: hoch, Stopp, runter, jede Höhe, Lamellen. Fenster, Türen und Tore bleiben absichtlich außen vor.
+- **Toshiba-Klimaanlagen**: ein und aus, Betriebsart, Zieltemperatur, Lüfter, Luftrichtung, Raum- und Außentemperatur.
+- **Demo-System** zum Ausprobieren, ohne dass sich zu Hause etwas bewegt.
+- **Alle Jalousien hoch** mit einem Knopf, zum Beispiel vor einem Sturm. Er fährt auch ausgeblendete Jalousien, aber keine Rollläden.
+- **Verlauf**: was wann warum passiert ist und ob es bestätigt wurde, auch Bedienung am Wandschalter. Einträge werden nach 90 Tagen gelöscht (einstellbar).
+- **Zwei Rollen**: Administratoren richten ein, Benutzer bedienen und sehen den Verlauf ohne Namen.
+
+Noch nicht: Windschutz, Gruppen, Szenen und Regeln. nsgHome fährt in Stufe 1 nichts von selbst. Der Schutz vor Sturm bleibt deine Aufgabe
+oder die eines Windsensors.
+
+## Einstellungen
+
+| Variable | Bedeutung |
+|---|---|
+| `NSGHOME_DATA_DIR` | Datenordner (im Container `/data`): Datenbank, verschlüsselte Zugangsdaten, Schlüssel |
+| `NSGHOME_ADMIN_PASSWORD` | Passwort des lokalen Administrators `admin` (MatOS erzeugt es); ohne: kein lokaler Zugang außer in der Entwicklung (`admin`/`admin`) |
+| `MAT_API_KEY` | Schlüssel für `/api/*` (MatOS setzt ihn) |
+| `MATIDENTITY_AUTHORITY` | Adresse von MatIdentity: Anmeldung über MatIdentity |
+| `MATIDENTITY_CLIENT_ID` | Client in MatIdentity (Standard: `nsghome`) |
+| `MATIDENTITY_CLIENT_SECRET` | sein Geheimnis |
+| `MATIDENTITY_INTERNAL_URL` | wo nsgHome MatIdentity im Docker-Netz erreicht |
+| `MAT_FRAME_ANCESTORS` | wer nsgHome in einem Rahmen zeigen darf (MatOS) |
+
+Mit MatIdentity: Rücksprung `/signin-oidc`, nach dem Abmelden `/signout-callback-oidc`, Back-Channel-Logout `/signout-backchannel`.
+Die lokale Anmeldung bleibt unter `/Account/Login?local=1`.
+
+## Was nach außen geht
+
+- An Somfy und Toshiba: die Anmeldung mit deinen Zugangsdaten und die Befehle.
+- An Open-Meteo und Bright Sky: die Lage des Ortes, auf etwa einen Kilometer gerundet. Sonst nichts, auch kein Name der App.
+
+Die Zugangsdaten liegen verschlüsselt im Datenordner, der Schlüssel dazu ebenfalls dort. Das schützt eine einzeln kopierte Datenbank, nicht
+eine Kopie des ganzen Ordners.
+
+## Aufbau
+
+| Ordner | Inhalt |
+|---|---|
+| `src/NsgHome.Connectors` | die Systeme (TaHoma, Toshiba, Demo) in gemeinsamen Begriffen, dazu die Wetterdienste; kennt die App nicht |
+| `src/NsgHome.Web` | die App: `Home/` hält die Verbindungen und den Zustand, `Pages/` die Seiten, `Platform/` die Beschreibung für MatOS |
+| `tools/NsgHome.Probe` | das Testprogramm der Vorprüfung |
+| `tests/NsgHome.Tests` | Tests mit nachgebauten Hersteller-Clouds, ohne Internet |
+
+Eine neue Marke ist eine neue Klasse (`IConnector`) und eine Zeile in `ConnectorTypes.cs`.
+
+## Entwickeln
+
+```
+dotnet run --project src/NsgHome.Web          # Daten in src/NsgHome.Web/appdata, Anmeldung admin/admin
+dotnet test NsgHome.slnx
+```
+
+Warnungen sind Fehler, auch bekannte Sicherheitslücken in Paketen: Dann die gemeldete Version anheben, nicht die Meldung abschalten.
+
+## Bauen und in MatOS installieren
+
+GitHub Actions testet jeden Push und baut auf `main` das Image `ghcr.io/nsg75/nsghome:latest`. Für MatOS:
+`catalog/nsghome.yml` nach `/data/catalog/` im MatOS-Volume kopieren, **Store → Reload catalog**, installieren.
+
+## Fremder Code und Daten
+
+| Teil | Ort | Herkunft |
+|---|---|---|
+| MatUi 0.12.0 | `src/NsgHome.Web/wwwroot/matui/` | [Real-TTX/MatDesign](https://github.com/Real-TTX/MatDesign), mit Erlaubnis des Autors kopiert; Änderungen dort, nicht hier |
+| MatPlatform 2.4.0 | `src/NsgHome.Web/MatPlatform/` | ebenso |
+| Schnittstelle TaHoma | `src/NsgHome.Connectors/Tahoma/` | nach [python-overkiz-api](https://github.com/iMicknl/python-overkiz-api) (MIT) neu geschrieben |
+| Schnittstelle Toshiba | `src/NsgHome.Connectors/Toshiba/` | nach [Toshiba-AC-control](https://github.com/KaSroka/Toshiba-AC-control) (Apache 2.0) neu geschrieben |
+| MQTTnet | NuGet | [dotnet/MQTTnet](https://github.com/dotnet/MQTTnet) (MIT) |
+| Vorhersage | zur Laufzeit | [Open-Meteo](https://open-meteo.com/) (CC BY 4.0), Modell ICON des DWD |
+| Messwerte, Warnungen | zur Laufzeit | Deutscher Wetterdienst über [Bright Sky](https://brightsky.dev/) |
+
+Diese Teile gehören ihren Autoren und stehen unter deren Bedingungen.
+
+## Lizenz
+
+Der eigene Code von nsgHome steht unter der [MIT-Lizenz](LICENSE). Ausgenommen sind die Teile unter „Fremder Code und Daten“.

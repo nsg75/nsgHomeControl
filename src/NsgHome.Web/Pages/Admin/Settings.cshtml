@@ -1,0 +1,22 @@
+@page
+@model NsgHome.Web.Pages.Admin.SettingsModel
+@{
+    ViewData["Title"] = "Einstellungen";
+    ViewData["Crumbs"] = new List<(string, string?)> { ("Einstellungen", null) };
+}
+
+<div class="mat-stack nsh-narrow">
+    <partial name="_Messages" />
+    <form method="post" class="mat-card">
+        <div class="mat-card__head">@Ui.Icon("clock")<h2 class="mat-card__title">Verlauf</h2></div>
+        <div class="mat-card__body mat-stack">
+            <div class="mat-field">
+                <label class="mat-label" for="keep">Einträge behalten (Tage)</label>
+                <input class="mat-input" id="keep" name="KeepDays" type="number" min="1" max="365" value="@Model.KeepDays" required />
+                <span asp-validation-for="KeepDays" class="mat-text-danger"></span>
+                <p class="mat-hint mat-m-0">Aus dem Verlauf lässt sich ablesen, wann jemand zuhause ist. Darum werden ältere Einträge täglich gelöscht. Kürzt du den Zeitraum, geschieht das sofort und lässt sich nicht zurücknehmen.</p>
+            </div>
+        </div>
+        <div class="mat-card__foot nsh-foot"><button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Speichern</span></button></div>
+    </form>
+</div>

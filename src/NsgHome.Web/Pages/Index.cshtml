@@ -1,0 +1,65 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Übersicht";
+    var home = Model.Home;
+    var blinds = home.Cards.Count(c => c.Kind == DeviceKind.Blind && c.Can.UpDown);
+    var ready = home.HasPlace && home.HasSystem;
+}
+@section HeadActions {
+    @if (blinds > 1)
+    {
+        <div class="nsh-head-actions">
+            <button type="button" class="mat-btn mat-btn--secondary" data-blinds-up>@Ui.Icon("arrow-up")<span>Alle Jalousien hoch</span></button>
+        </div>
+    }
+}
+
+<div class="mat-stack" data-home data-layout="@home.Layout" data-top="@home.Top">
+    @Html.AntiForgeryToken()
+    <div class="mat-alert mat-alert--warning" data-offline hidden>@Ui.Icon("alert")<div class="mat-alert__body">nsgHome antwortet nicht. Die Anzeige kann veraltet sein.</div></div>
+    <div class="mat-stack" data-top-area aria-live="polite"><partial name="_Top" model="home" /></div>
+
+    @if (!ready && Model.IsAdmin)
+    {
+        <section class="mat-card" aria-labelledby="start-title">
+            <div class="mat-card__head">@Ui.Icon("play")<h2 class="mat-card__title" id="start-title">Erste Schritte</h2></div>
+            <div class="mat-card__body">
+                <ol class="mat-listgroup mat-listgroup--flush">
+                    <li><a class="mat-listgroup__item" href="/Admin/Places/Edit">@Ui.Icon(home.HasPlace ? "check-circle" : "globe")<span class="mat-listgroup__text"><strong>Ort eintragen</strong><small>@(home.HasPlace ? "Erledigt." : "Für Wetter und amtliche Warnungen.")</small></span>@Ui.Icon("chevron-right")</a></li>
+                    <li><a class="mat-listgroup__item" href="/Admin/Systems">@Ui.Icon(home.HasSystem ? "check-circle" : "plug")<span class="mat-listgroup__text"><strong>System verbinden</strong><small>@(home.HasSystem ? "Erledigt." : "TaHoma, Toshiba oder das Demo-System zum Ausprobieren.")</small></span>@Ui.Icon("chevron-right")</a></li>
+                </ol>
+            </div>
+        </section>
+    }
+    else if (!home.Cards.Any())
+    {
+        <div class="mat-empty mat-empty--framed">
+            <span class="mat-empty__icon">@Ui.Icon("blind")</span>
+            <div class="mat-empty__title">Noch keine Geräte</div>
+            <p>@(Model.IsAdmin ? "Sobald ein System verbunden ist, stehen seine Geräte hier." : "Sobald ein Administrator Geräte eingerichtet hat, bedienst du sie hier.")</p>
+            @if (Model.IsAdmin) { <a class="mat-btn mat-btn--primary" href="/Admin/Systems">@Ui.Icon("plug")<span>Systeme</span></a> }
+        </div>
+    }
+
+    @foreach (var place in home.Places.Where(p => p.Rooms.Count > 0))
+    {
+        @if (Model.SeveralPlaces) { <h2 class="nsh-place">@place.Name</h2> }
+        @foreach (var room in place.Rooms)
+        {
+            <section class="nsh-room" aria-label="@room.Name">
+                <h3 class="nsh-room__name">@room.Name</h3>
+                <div class="nsh-devices">
+                    @foreach (var device in room.Devices)
+                    {
+                        <partial name="_Device" model="device" />
+                    }
+                </div>
+            </section>
+        }
+    }
+</div>
+
+@section Scripts {
+    <script src="~/js/home.js" asp-append-version="true"></script>
+}

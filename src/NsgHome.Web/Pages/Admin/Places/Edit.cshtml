@@ -1,0 +1,87 @@
+@page "{id:int?}"
+@using System.Globalization
+@model NsgHome.Web.Pages.Admin.Places.EditModel
+@{
+    ViewData["Title"] = Model.Place?.Name ?? "Ort hinzufügen";
+    ViewData["Crumbs"] = new List<(string, string?)> { ("Orte und Räume", "/Admin/Places"), (Model.Place?.Name ?? "Hinzufügen", null) };
+    static string Number(double? value) => value?.ToString("0.00", CultureInfo.InvariantCulture) ?? "";
+}
+
+<div class="mat-stack nsh-narrow">
+    <partial name="_Messages" />
+    @* The address without "?handler=Search": else saving after a search would only search again. *@
+    <form method="post" asp-antiforgery="true" action="/Admin/Places/Edit@(Model.Place is { } saved ? "/" + saved.Id : "")" class="mat-card" data-place>
+        <div class="mat-card__head">@Ui.Icon("globe")<h2 class="mat-card__title">Lage</h2></div>
+        <div class="mat-card__body mat-stack">
+            <div asp-validation-summary="All" class="mat-text-danger"></div>
+            <div class="mat-field">
+                <label class="mat-label" for="search">Ort suchen</label>
+                <div class="nsh-room-row">
+                    <input class="mat-input" id="search" name="Search" value="@Model.Search" placeholder="Stadt oder Gemeinde" autocomplete="off" data-search />
+                    <button type="submit" class="mat-btn mat-btn--secondary" asp-page-handler="Search" formnovalidate data-search-go>@Ui.Icon("search")<span>Suchen</span></button>
+                </div>
+                @if (Model.SearchProblem is { } problem) { <p class="mat-text-danger mat-m-0" role="alert">@problem</p> }
+            </div>
+            @if (Model.Hits is { Count: 0 })
+            {
+                <p class="mat-muted mat-m-0" role="status">Nichts gefunden. Versuch es mit dem Namen statt der Postleitzahl oder trag die Koordinaten ein.</p>
+            }
+            else if (Model.Hits is { } hits)
+            {
+                <ul class="mat-listgroup" aria-label="Gefundene Orte">
+                    @foreach (var hit in hits)
+                    {
+                        <li><button type="button" class="mat-listgroup__item nsh-hit" data-hit data-name="@hit.Name" data-latitude="@Number(hit.Latitude)" data-longitude="@Number(hit.Longitude)">@Ui.Icon("globe")<span class="mat-listgroup__text"><strong>@hit.Name</strong><small>@hit.Region</small></span></button></li>
+                    }
+                </ul>
+            }
+            <div class="mat-field">
+                <label class="mat-label" for="name">Name</label>
+                <input class="mat-input" id="name" name="Name" value="@Model.Name" placeholder="Zuhause" maxlength="60" required />
+            </div>
+            <div class="nsh-pair">
+                <div class="mat-field"><label class="mat-label" for="latitude">Breitengrad</label><input class="mat-input" id="latitude" name="Latitude" type="number" step="any" value="@Number(Model.Latitude)" required /></div>
+                <div class="mat-field"><label class="mat-label" for="longitude">Längengrad</label><input class="mat-input" id="longitude" name="Longitude" type="number" step="any" value="@Number(Model.Longitude)" required /></div>
+            </div>
+            <p class="mat-hint mat-m-0">Gespeichert wird auf zwei Nachkommastellen, also etwa einen Kilometer genau. Nur diese Lage geht an die Wetterdienste, sonst nichts.</p>
+        </div>
+        <div class="mat-card__foot nsh-foot">
+            <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Speichern</span></button>
+            <a class="mat-btn mat-btn--ghost" href="/Admin/Places">@(Model.Place is null ? "Abbrechen" : "Zurück")</a>
+            @if (Model.Place is { } place) { <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate data-confirm="@place.Name und seine Räume werden entfernt. Die Geräte bleiben, stehen dann aber ohne Raum da." data-confirm-title="Ort entfernen?" data-confirm-ok="Entfernen">@Ui.Icon("trash")<span>Entfernen</span></button> }
+        </div>
+    </form>
+
+    @if (Model.Place is { } known)
+    {
+        <section class="mat-card" aria-labelledby="rooms">
+            <div class="mat-card__head">@Ui.Icon("layers")<h2 class="mat-card__title" id="rooms">Räume</h2></div>
+            <div class="mat-card__body mat-stack">
+                @foreach (var room in known.Rooms.OrderBy(r => r.Name))
+                {
+                    <div class="nsh-room-row">
+                        <form method="post" asp-page-handler="Room">
+                            <input type="hidden" name="room" value="@room.Id" />
+                            <input class="mat-input" name="roomName" value="@room.Name" maxlength="40" required aria-label="Name des Raums @room.Name" />
+                            <button type="submit" class="mat-btn mat-btn--secondary mat-btn--icon" aria-label="@room.Name umbenennen" data-tip="Umbenennen">@Ui.Icon("save")</button>
+                        </form>
+                        <form method="post" asp-page-handler="DeleteRoom" data-confirm="Der Raum „@room.Name“ wird entfernt. Seine Geräte bleiben, stehen dann aber ohne Raum da." data-confirm-title="Raum entfernen?" data-confirm-ok="Entfernen" data-confirm-danger>
+                            <input type="hidden" name="room" value="@room.Id" />
+                            <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon" aria-label="@room.Name entfernen" data-tip="Entfernen">@Ui.Icon("trash")</button>
+                        </form>
+                    </div>
+                }
+                <div class="nsh-room-row">
+                    <form method="post" asp-page-handler="Room">
+                        <input class="mat-input" name="roomName" placeholder="Neuer Raum, z. B. Wohnzimmer" maxlength="40" required aria-label="Name des neuen Raums" />
+                        <button type="submit" class="mat-btn mat-btn--secondary">@Ui.Icon("plus")<span>Hinzufügen</span></button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        <p class="mat-hint mat-m-0">Welches Gerät in welchem Raum ist, legst du unter <a href="/Admin/Devices">Geräte</a> fest.</p>
+    }
+</div>
+@section Scripts {
+    <script src="~/js/place.js" asp-append-version="true"></script>
+}

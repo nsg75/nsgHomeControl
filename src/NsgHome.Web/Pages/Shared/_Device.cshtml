@@ -1,0 +1,89 @@
+@model DeviceCard
+@{
+    var id = Model.Id;
+    var can = Model.Can;
+}
+@* The state is filled in by js/home.js from data-now, the same way as every later update. *@
+<article class="mat-card nsh-device" id="device-@id" aria-labelledby="name-@id" data-device="@id" data-now="@HomeJson.Write(Model.Now)">
+    <div class="mat-card__head">
+        @Ui.Icon(Words.Icon(Model.Kind))
+        <h4 class="mat-card__title" id="name-@id">@Model.Name</h4>
+        @if (can.Power)
+        {
+            <label class="mat-switch mat-switch--bare nsh-device__switch"><input type="checkbox" role="switch" aria-label="@Model.Name einschalten" data-on /><span class="mat-switch__track"></span></label>
+        }
+        <span class="mat-spinner mat-spinner--sm nsh-device__busy" data-busy hidden aria-hidden="true"></span>
+    </div>
+    <div class="mat-card__body mat-stack">
+        <div class="nsh-status" aria-live="polite">
+            <strong data-status>@Model.Now.Status</strong>
+            <span class="mat-muted" data-climate>@Model.Now.Climate</span>
+            <span class="mat-muted" data-note>@Model.Now.Note</span>
+        </div>
+
+        @if (can.UpDown || can.Stop)
+        {
+            <div class="mat-btn-group nsh-move" role="group" aria-label="@Model.Name fahren">
+                @if (can.UpDown) { <button type="button" class="mat-btn mat-btn--secondary" data-send='{"position":0}'>@Ui.Icon("arrow-up")<span>Hoch</span></button> }
+                @if (can.Stop) { <button type="button" class="mat-btn mat-btn--secondary" data-send='{"stop":true}'>@Ui.Icon("stop")<span>Stopp</span></button> }
+                @if (can.UpDown) { <button type="button" class="mat-btn mat-btn--secondary" data-send='{"position":100}'>@Ui.Icon("arrow-down")<span>Runter</span></button> }
+            </div>
+        }
+        @if (can.Position)
+        {
+            <div class="mat-field">
+                <div class="nsh-slider__head"><label class="mat-label" for="position-@id">Höhe</label><output class="mat-muted" id="position-out-@id" for="position-@id" data-position-out></output></div>
+                <input class="mat-range" type="range" id="position-@id" min="0" max="100" step="5" value="0" data-position />
+                <div class="nsh-slider__ends" aria-hidden="true"><span>oben</span><span>unten</span></div>
+            </div>
+        }
+        @if (can.Slats)
+        {
+            <div class="mat-field">
+                <div class="nsh-slider__head"><label class="mat-label" for="slats-@id">Lamellen</label><output class="mat-muted" id="slats-out-@id" for="slats-@id" data-slats-out></output></div>
+                <input class="mat-range" type="range" id="slats-@id" min="0" max="100" step="5" value="0" data-slats />
+                <div class="nsh-slider__ends" aria-hidden="true"><span>offen</span><span>geschlossen</span></div>
+            </div>
+        }
+
+        @if (can.Modes.Count > 0)
+        {
+            <div class="mat-field">
+                <span class="mat-label" id="mode-@id">Betriebsart</span>
+                <div class="mat-seg nsh-modes" role="group" aria-labelledby="mode-@id">
+                    @foreach (var mode in can.Modes)
+                    {
+                        <button type="button" class="mat-seg__btn" aria-pressed="false" data-mode="@mode">@Ui.Icon(Words.Icon(mode))<span>@(mode == AcMode.Auto ? "Auto" : Words.Of(mode))</span></button>
+                    }
+                </div>
+                <p class="mat-hint mat-m-0" data-off-hint hidden>Eine Betriebsart wählen schaltet das Gerät ein.</p>
+            </div>
+        }
+        @if (can.Target is { } range)
+        {
+            <div class="mat-field">
+                <label class="mat-label" for="target-@id">Zieltemperatur</label>
+                <div class="mat-stepper" data-stepper data-unit="°C"><input class="mat-input" type="number" id="target-@id" min="@range.Min" max="@range.Max" step="1" inputmode="numeric" data-target /></div>
+            </div>
+        }
+        @if (can.Fans.Count > 0 || can.AirFlows.Count > 0)
+        {
+            <div class="nsh-pair">
+                @if (can.Fans.Count > 0)
+                {
+                    <div class="mat-field">
+                        <label class="mat-label" for="fan-@id">Lüfter</label>
+                        <select class="mat-select" id="fan-@id" data-fan>@foreach (var fan in can.Fans) { <option value="@fan">@Words.Of(fan)</option> }</select>
+                    </div>
+                }
+                @if (can.AirFlows.Count > 0)
+                {
+                    <div class="mat-field">
+                        <label class="mat-label" for="air-@id">Luftrichtung</label>
+                        <select class="mat-select" id="air-@id" data-air>@foreach (var air in can.AirFlows) { <option value="@air">@Words.Of(air)</option> }</select>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</article>
