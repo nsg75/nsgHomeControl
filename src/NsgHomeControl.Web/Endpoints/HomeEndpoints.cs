@@ -50,6 +50,8 @@ public static class HomeEndpoints
             }
 
             if (command is null) return Refused("Diesen Befehl versteht nsgHomeControl nicht.");
+            // That is for administrators, on the page of the device.
+            if (command.IsSetting) return Refused("Die my-Position legt ein Administrator auf der Seite des Geräts fest.");
             // Up is always allowed under protection, but not for a locked device. Stop works whatever happens.
             if (state.Rules(id) is { Protected: { } reason } rules && !command.Stop && (rules.Locked || command.Position is not 0)) return Refused(reason);
             return Answer(await systems.SendAsync([id], command, Origin.Of(Person(http.User)), ct));

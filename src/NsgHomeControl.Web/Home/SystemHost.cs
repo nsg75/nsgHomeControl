@@ -88,7 +88,7 @@ public sealed class SystemHost(IReadOnlyList<ConnectorType> types, IServiceScope
             if (command.Problem(HomeJson.Read<DeviceFeatures>(device.Features)) is { } problem) return $"{device.Name}: {problem}";
         }
 
-        if (origin.Source is EntrySource.App or EntrySource.Scene) foreach (var device in devices) state.Hand(device.Id);
+        if (origin.Source is EntrySource.App or EntrySource.Scene && !command.IsSetting) foreach (var device in devices) state.Hand(device.Id);
 
         var problems = await Task.WhenAll(devices.GroupBy(d => d.SystemId).Select(group =>
         {
@@ -97,6 +97,12 @@ public sealed class SystemHost(IReadOnlyList<ConnectorType> types, IServiceScope
             return runner?.SendAsync([.. group], command, origin, ct) ?? Task.FromResult<string?>("Das System ist nicht eingerichtet.");
         }));
         return problems.OfType<string>().Distinct().ToList() is { Count: > 0 } found ? string.Join(" ", found) : null;
+    }
+
+    /// <summary>What the system itself says about a device; null while it is not connected or says nothing.</summary>
+    public RawDevice? Raw(Device device)
+    {
+        lock (_running) return _running.TryGetValue(device.SystemId, out var running) ? running.Runner.Raw(device.Key) : null;
     }
 
     private async Task RunAsync(SystemRunner runner, int systemId, CancellationToken ct)

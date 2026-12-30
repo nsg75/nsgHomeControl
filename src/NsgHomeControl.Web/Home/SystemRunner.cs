@@ -57,7 +57,11 @@ public sealed class SystemRunner(int systemId, IReadOnlyList<ConnectorType> type
                 if (!store.IsComplete(system, type)) throw new CloudException(CloudFailure.BadCredentials, "Die Zugangsdaten fehlen. Bitte trag sie neu ein.");
 
                 state.Set(systemId, new SystemStatus(SystemPhase.Connecting, null, DateTime.UtcNow));
-                await using var connector = type.Create(new ConnectorContext(http.CreateClient(SystemHost.HttpClientName), store.Settings(system), store.Memory(systemId)));
+                await using var connector = type.Create(new ConnectorContext(http.CreateClient(SystemHost.HttpClientName), store.Settings(system), store.Memory(systemId))
+                {
+                    // What a motor really says shows only here, when something is not displayed as it should be.
+                    Trace = line => logger.LogInformation("System {Id}: {Line}", systemId, line),
+                });
                 await TakeInAsync(await connector.ConnectAsync(ct), first: true, ct);
                 _connector = connector;
                 connected = DateTime.UtcNow;
@@ -122,6 +126,9 @@ public sealed class SystemRunner(int systemId, IReadOnlyList<ConnectorType> type
         }
     }
 
+    /// <summary>The device in the words of its system; null while that is not connected.</summary>
+    public RawDevice? Raw(string deviceKey) => _connector?.Raw(deviceKey);
+
     /// <summary>Sends a command to devices of this system; answers what went wrong, or null.</summary>
     public async Task<string?> SendAsync(IReadOnlyList<Device> devices, DeviceCommand command, Origin origin, CancellationToken ct)
     {
@@ -132,7 +139,7 @@ public sealed class SystemRunner(int systemId, IReadOnlyList<ConnectorType> type
             var order = new Order(Guid.NewGuid().ToString("N"), [.. devices.Select(d => new DeviceOrder(d.Key, command))]);
             // First written down, then sent: the answer may come at once.
             await journal.SentAsync(order.Id, devices, Words.Of(command), origin, ct);
-            foreach (var device in devices) state.Update(device.Id, d => d with { OrderId = order.Id });
+            foreach (var device in devices) state.Begin(device.Id, order.Id, command);
             try
             {
                 // Once it is on its way it goes on, also when the page that asked is closed.
@@ -145,7 +152,8 @@ public sealed class SystemRunner(int systemId, IReadOnlyList<ConnectorType> type
                 var unsure = ex is not CloudException { Failure: not CloudFailure.Unavailable };
                 var message = ex is CloudException ? ex.Message : $"{_name} antwortet nicht.";
                 if (unsure) message += " Ob der Befehl ankam, zeigt gleich der Zustand.";
-                await EndAsync(order.Id, unsure ? EntryOutcome.Unknown : EntryOutcome.Failed, message);
+                // Nothing moved, or nobody knows: then the state stays as it was.
+                await EndAsync(order.Id, unsure ? EntryOutcome.Unknown : EntryOutcome.Failed, message, null);
                 return message;
             }
         }
@@ -174,17 +182,21 @@ public sealed class SystemRunner(int systemId, IReadOnlyList<ConnectorType> type
                 await TakeInAsync(r.Devices, first: false, ct);
                 break;
             case OrderEnded r:
-                await EndAsync(r.OrderId, r.Problem is null ? EntryOutcome.Done : EntryOutcome.Failed, r.Problem);
+                // Taken but not confirmed: most likely it was carried out all the same.
+                if (r.Problem is null || r.Unsure) await EndAsync(r.OrderId, r.Problem is null ? EntryOutcome.Done : EntryOutcome.Unknown, r.Problem, Assumption.After);
+                else await EndAsync(r.OrderId, EntryOutcome.Failed, r.Problem, Assumption.Lost);
                 break;
         }
     }
 
-    private async Task EndAsync(string orderId, EntryOutcome outcome, string? detail)
+    private async Task EndAsync(string orderId, EntryOutcome outcome, string? detail, Func<DeviceState, DeviceCommand, DeviceState>? then)
     {
         foreach (var device in _devices.Values.Where(d => state.Device(d.Id)?.OrderId == orderId))
         {
             lock (_echoUntil) _echoUntil[device.Id] = DateTime.UtcNow + Echo;
-            state.End(device.Id, orderId, outcome == EntryOutcome.Done);
+            var before = state.Device(device.Id)?.State;
+            state.End(device.Id, orderId, outcome == EntryOutcome.Done, then);
+            if (state.Device(device.Id)?.State is { } now && now != before) await KeepAsync(device.Id, now, reported: false, CancellationToken.None);
         }
 
         await journal.EndedAsync(orderId, outcome, detail);
@@ -225,14 +237,19 @@ public sealed class SystemRunner(int systemId, IReadOnlyList<ConnectorType> type
 
     private async Task TakeInAsync(Device device, DeviceState now, bool available, bool observe, CancellationToken ct)
     {
-        var old = state.Report(device.Id, now, available);
-        if (observe && old is { OrderId: null } && !IsEcho(device.Id)) await ObserveAsync(device, old.State, now);
+        var (old, live) = state.Report(device.Id, now, available);
+        if (observe && old is { OrderId: null } && !IsEcho(device.Id)) await ObserveAsync(device, old.State, live.State);
+        if (old is null || old.State != live.State) await KeepAsync(device.Id, live.State, reported: true, ct);
+    }
 
-        if (old is not null && old.State == now) return;
+    /// <summary>Stores the state for the next start.</summary>
+    private async Task KeepAsync(int deviceId, DeviceState now, bool reported, CancellationToken ct)
+    {
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var devices = scope.ServiceProvider.GetRequiredService<AppDbContext>().Devices.Where(d => d.Id == deviceId);
         var json = HomeJson.Write(now);
-        await db.Devices.Where(d => d.Id == device.Id).ExecuteUpdateAsync(s => s.SetProperty(d => d.State, json).SetProperty(d => d.StateUtc, DateTime.UtcNow), ct);
+        if (reported) await devices.ExecuteUpdateAsync(s => s.SetProperty(d => d.State, json).SetProperty(d => d.StateUtc, DateTime.UtcNow), ct);
+        else await devices.ExecuteUpdateAsync(s => s.SetProperty(d => d.State, json), ct);
     }
 
     private bool IsEcho(int deviceId)

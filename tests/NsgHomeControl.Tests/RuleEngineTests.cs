@@ -83,6 +83,41 @@ internal sealed class Bench
 
 public class RuleEngineTests
 {
+    [Fact]
+    public void Protection_does_not_rely_on_an_assumed_position()
+    {
+        // It was sent up in the morning and never said that it arrived; meanwhile somebody may have lowered it at the wall.
+        var bench = new Bench { Gust = 60 }.With("wind");
+        bench.Device = bench.Device with { State = new DeviceState { Position = 0, PositionAssumed = true } };
+        bench.Obeys = false;
+        bench.Run(1);
+        Assert.Equal(new Goal(0), Assert.Single(bench.Sent).Goal);
+        // Confirmed by the system: once is enough, for nobody can tell it better.
+        bench.Device = bench.Device with { EndedAt = bench.Now, EndedWell = true };
+        bench.Run(60);
+        Assert.Single(bench.Sent);
+    }
+
+    [Fact]
+    public void Comfort_takes_the_assumed_position_and_tries_an_unconfirmed_order_again()
+    {
+        var bench = new Bench().With("wind").With("sun");
+        bench.Device = bench.Device with { State = new DeviceState { Position = 0, PositionAssumed = true } };
+        bench.Obeys = false;
+        // Up is where it is assumed to be: nothing needs to move.
+        bench.Run(5);
+        Assert.Empty(bench.Sent);
+        bench.Run(8);
+        Assert.Equal(100, Assert.Single(bench.Sent).Goal.Position);
+        // Sent, assumed to be down, but not confirmed.
+        bench.Device = bench.Device with { State = bench.Device.State with { Position = 100, Slats = 50, SlatsAssumed = true }, EndedAt = bench.Now, EndedWell = false };
+        bench.Run(6);
+        Assert.Equal(2, bench.Sent.Count);
+        bench.Device = bench.Device with { EndedAt = bench.Now, EndedWell = true };
+        bench.Run(60);
+        Assert.Equal(2, bench.Sent.Count);
+    }
+
     private static WeatherAlert Alert(string name, DateTimeOffset from, DateTimeOffset until) => new("1", name, "Amtliche WARNUNG", null, "moderate", from, until);
 
     [Fact]

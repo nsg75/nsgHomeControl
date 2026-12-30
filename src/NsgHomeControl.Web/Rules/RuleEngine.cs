@@ -67,7 +67,7 @@ public sealed record Goal(int? Position, int? Slats = null)
     /// <summary>The state once the goal is reached.</summary>
     public DeviceState Applied(DeviceState state) => state with
     {
-        Position = Position ?? state.Position, Slats = Slats ?? state.Slats, On = On ?? state.On, Mode = Mode ?? state.Mode, Target = Target ?? state.Target, Fan = Fan ?? state.Fan,
+        Position = Position ?? state.Position, PositionAssumed = Position is null && state.PositionAssumed, Slats = Slats ?? state.Slats, SlatsAssumed = Slats is null && state.SlatsAssumed, On = On ?? state.On, Mode = Mode ?? state.Mode, Target = Target ?? state.Target, Fan = Fan ?? state.Fan,
     };
 }
 
@@ -444,8 +444,9 @@ public static class RuleEngine
 
         if (run.Goal != goal) (run.Goal, run.SentAt, run.Tries, run.Settled, run.NeedSince, run.Alarmed) = (goal, null, 0, false, null, false);
 
-        var there = IsAt(device, goal);
         var insists = decision.Level == DecisionLevel.Protection;
+        // Where it was only sent to proves nothing: protection wants to have sent it up itself, and an order nobody confirmed is tried again.
+        var there = device.State.PositionAssumed && (insists || run.SentAt is not null && !device.EndedWell) ? null : IsAt(device, goal);
         if (there == true)
         {
             (run.Settled, run.NeedSince, run.Tries, run.Alarmed) = (true, null, 0, false);

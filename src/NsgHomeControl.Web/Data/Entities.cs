@@ -107,6 +107,13 @@ public sealed class Room
     public int PlaceId { get; set; }
     public Place? Place { get; set; }
     public string Name { get; set; } = string.Empty;
+    /// <summary>The order in the overview; rooms nobody has sorted follow their names.</summary>
+    public int Rank { get; set; }
+}
+
+public static class RoomOrder
+{
+    public static IOrderedEnumerable<Room> InOrder(this IEnumerable<Room> rooms) => rooms.OrderBy(r => r.Rank).ThenBy(r => r.Name, StringComparer.Create(Infrastructure.Ui.De, true));
 }
 
 /// <summary>The connection to one account of a vendor.</summary>

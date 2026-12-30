@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
@@ -8,7 +9,7 @@ using NsgHomeControl.Web.Home;
 namespace NsgHomeControl.Web.Pages.Admin.Devices;
 
 /// <summary>Name, type and room of a device and what the rules have to know about it. An empty name and "as the system says" follow the system, also when it changes later.</summary>
-public sealed class EditModel(AppDbContext db, HomeState state) : PageModel
+public sealed class EditModel(AppDbContext db, HomeState state, SystemHost systems) : PageModel
 {
     [BindProperty] public string? Name { get; set; }
     [BindProperty] public DeviceKind? Kind { get; set; }
@@ -28,6 +29,9 @@ public sealed class EditModel(AppDbContext db, HomeState state) : PageModel
     /// <summary>Rules can do something with it.</summary>
     public bool Obeys => Drives || Can.Power;
     public DateTime? LockedUntilUtc => Device.LockedUntilUtc > DateTime.UtcNow ? Device.LockedUntilUtc : null;
+    public DeviceState State => state.Device(Device.Id)?.State ?? HomeJson.Read<DeviceState>(Device.State);
+    /// <summary>For whoever wants to know why something is shown the way it is.</summary>
+    public RawDevice? Raw => systems.Raw(Device);
     public DateTime? LastSeenUtc => state.Device(Device.Id)?.AtUtc ?? Device.StateUtc;
 
     public async Task<IActionResult> OnGetAsync(int id, CancellationToken ct)
@@ -60,6 +64,20 @@ public sealed class EditModel(AppDbContext db, HomeState state) : PageModel
         state.Signal();
         TempData["Message"] = $"{Device.Name} ist gespeichert.";
         return RedirectToPage("Index");
+    }
+
+    /// <summary>Tells the motor which position to keep.</summary>
+    public async Task<IActionResult> OnPostMyAsync(int id, int? myPosition, int? mySlats, CancellationToken ct)
+    {
+        if (!await LoadAsync(id, ct)) return NotFound();
+        ModelState.Clear();
+        var command = new DeviceCommand { MyPosition = myPosition, MySlats = Can.SetMySlats ? mySlats : null };
+        var problem = myPosition is null ? "Bitte trag die Höhe ein."
+            : state.Rules(id)?.Protected is { } reason ? "Die my-Position lässt sich gerade nicht festlegen, weil sich das Gerät dabei bewegen könnte. " + reason
+            : await systems.SendAsync([id], command, Origin.Of(User.FindFirstValue(ClaimTypes.Name)), ct);
+        if (problem is null) TempData["Message"] = $"Die my-Position von {Device.Name} ist gesendet: {Words.My(command.MyPosition, command.MySlats)}. Ob der Motor sie übernommen hat, steht im Verlauf.";
+        else TempData["Problem"] = problem;
+        return RedirectToPage(new { id });
     }
 
     /// <summary>Forgets a device its system does not list any more. The history keeps its lines.</summary>

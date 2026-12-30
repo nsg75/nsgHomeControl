@@ -56,6 +56,7 @@ public static class Words
         if (can.Position) parts.Add("jede Höhe");
         if (can.Stop) parts.Add("Stopp");
         if (can.Slats) parts.Add("Lamellen");
+        if (can.My) parts.Add("my-Position");
         if (can.Power) parts.Add("ein und aus");
         if (can.Modes.Count > 0) parts.Add(string.Join(", ", can.Modes.Select(Of)));
         if (can.Target is { } r) parts.Add($"{r.Min} bis {r.Max} °C");
@@ -68,6 +69,8 @@ public static class Words
     public static string Of(DeviceCommand command)
     {
         if (command.Stop) return "Stopp";
+        if (command.My) return "my-Position";
+        if (command.IsSetting) return $"my-Position neu festgelegt: {My(command.MyPosition, command.MySlats)}";
         var parts = new List<string>();
         if (command.Position is { } position) parts.Add(position switch { 0 => "Ganz hoch", 100 => "Ganz herunter", _ => $"Auf {position} %" });
         if (command.Slats is { } slats && command.Position != 0) parts.Add($"Lamellen {slats} %");
@@ -79,9 +82,9 @@ public static class Words
     public static string? Change(DeviceState before, DeviceState now)
     {
         var parts = new List<string>();
-        // A percent or two is the motor's rounding, not a hand.
-        if (before.Position is { } p && now.Position is { } q && Math.Abs(p - q) > 2) parts.Add(q switch { 0 => "Jetzt oben", 100 => "Jetzt unten", _ => $"Jetzt {q} % unten" });
-        if (before.Slats is { } s && now.Slats is { } r && Math.Abs(s - r) > 2 && now.Position != 0) parts.Add($"Lamellen {r} %");
+        // A percent or two is the motor's rounding, not a hand. And whoever only guessed before does not know whether anything has changed.
+        if (before is { Position: { } p, PositionAssumed: false } && now is { Position: { } q, PositionAssumed: false } && Math.Abs(p - q) > 2) parts.Add(q switch { 0 => "Jetzt oben", 100 => "Jetzt unten", _ => $"Jetzt {q} % unten" });
+        if (before is { Slats: { } s, SlatsAssumed: false } && now is { Slats: { } r, SlatsAssumed: false } && Math.Abs(s - r) > 2 && now.Position != 0) parts.Add($"Lamellen {r} %");
         AddClimate(parts, Changed(before.On, now.On), Changed(before.Mode, now.Mode), Changed(before.Target, now.Target), Changed(before.Fan, now.Fan),
             Changed(before.Air, now.Air));
         return parts.Count == 0 ? null : string.Join(", ", parts);
@@ -93,9 +96,13 @@ public static class Words
         if (can.Power) return Climate(state.On, state.Mode, state.Target);
 
         if (!can.UpDown && !can.Position) return "";
-        var place = state.Position switch { null => can.Reports ? "Position unbekannt" : "Meldet keine Position", var p => Place(p.Value) };
-        return can.Slats && state.Slats is { } slats && state.Position is > 0 ? $"{place}, Lamellen {slats} %" : place;
+        var place = state.Position switch { null => can.Reports ? "Position unbekannt" : "Meldet keine Position", var p when state.PositionAssumed => "Vermutlich " + Low(Place(p.Value)), var p => Place(p.Value) };
+        return can.Slats && state.Slats is { } slats && state.Position is > 0 ? $"{place}, Lamellen {(state is { SlatsAssumed: true, PositionAssumed: false } ? "vermutlich " : "")}{slats} %" : place;
     }
+
+    /// <summary>The position kept in the motor: "60 % unten, Lamellen 40 %"; null when it is not known.</summary>
+    public static string? My(int? position, int? slats)
+        => position is null && slats is null ? null : string.Join(", ", new[] { position is { } p ? Low(Place(p)) : null, slats is { } s && position != 0 ? $"Lamellen {s} %" : null }.OfType<string>());
 
     private static string Climate(bool? on, AcMode? mode, int? target)
     {

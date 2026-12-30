@@ -6,7 +6,8 @@ Jalousien, Rollläden und Klimaanlage an einer Stelle bedienen. Eine App für Ma
 ## Was es kann
 
 - **Übersicht** mit Wetter und amtlichen Warnungen, darunter die Geräte nach Räumen. Sie werden dort direkt bedient und zeigen laufend, was sie tun.
-- **TaHoma (Somfy)**: hoch, Stopp, runter, jede Höhe, Lamellen. Fenster, Türen und Tore bleiben absichtlich außen vor.
+  Die Reihenfolge der Räume legst du beim Ort fest.
+- **TaHoma (Somfy)**: hoch, Stopp, runter, jede Höhe, Lamellen und die my-Position. Fenster, Türen und Tore bleiben absichtlich außen vor.
 - **Toshiba-Klimaanlagen**: ein und aus, Betriebsart, Zieltemperatur, Lüfter, Luftrichtung, Raum- und Außentemperatur.
 - **Demo-System** zum Ausprobieren, ohne dass sich zu Hause etwas bewegt.
 - **Alle Jalousien hoch** mit einem Knopf, zum Beispiel vor einem Sturm. Er fährt auch ausgeblendete Jalousien, aber keine Rollläden.
@@ -16,6 +17,14 @@ Jalousien, Rollläden und Klimaanlage an einer Stelle bedienen. Eine App für Ma
 - **Zwei Rollen**: Administratoren richten ein, Benutzer bedienen und sehen den Verlauf ohne Namen.
 - **In MatOS**: Kacheln für Jalousien, Böen, aktiven Schutz und Raumtemperatur, dazu „Alle Jalousien hoch“ und die Pause der Automatik, ohne
   nsgHomeControl zu öffnen.
+
+## Höhe und my-Position
+
+- Nicht jeder Motor meldet, wo er steht. Dann zeigt die Übersicht die zuletzt gesendete Stellung als „**Vermutlich** 50 % unten“. Wird das Gerät
+  danach am Wandschalter bewegt, stimmt sie nicht mehr. Der Windschutz verlässt sich nicht darauf: Er fährt die Jalousie auf jeden Fall hoch.
+- Kommt von TaHoma keine Rückmeldung zu einem Befehl, fragt nsgHomeControl selbst nach. Spätestens nach zwei Minuten steht im Verlauf „Unklar“.
+- Die Taste **my** fährt die Stellung an, die sich der Motor gemerkt hat. Neu festlegen können sie Administratoren auf der Seite des Geräts.
+- Dort stehen unter „Rohdaten“ auch die unveränderten Werte des Herstellers. Das Protokoll des Containers zeigt sie mit Uhrzeit.
 
 ## Gruppen und Szenen
 

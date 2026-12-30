@@ -14,7 +14,11 @@ namespace NsgHomeControl.Web.Home;
 /// <param name="Observed">What the rules that only observe would do.</param>
 /// <param name="ByHand">The rules wait because somebody operated it.</param>
 public sealed record DeviceView(int Id, string Status, string? Note, bool Busy, bool Ready, int? Position, int? Slats, bool? On, AcMode? Mode, int? Target,
-    FanLevel? Fan, AirFlow? Air, string? Climate, string? Why, string? Observed, bool ByHand);
+    FanLevel? Fan, AirFlow? Air, string? Climate, string? Why, string? Observed, bool ByHand)
+{
+    /// <summary>The position kept in the motor, in words.</summary>
+    public string? My { get; init; }
+}
 
 /// <summary>A device with what its card needs once.</summary>
 public sealed record DeviceCard(int Id, string Name, DeviceKind Kind, DeviceFeatures Can, DeviceView Now);
@@ -61,7 +65,7 @@ public sealed class HomeViewer(AppDbContext db, HomeState state)
         var devices = await db.Devices.AsNoTracking().Where(d => !d.Hidden && !d.Gone).ToListAsync(ct);
         var cards = devices.Select(d => (d.RoomId, Card: CardOf(d))).OrderBy(d => Order(d.Card.Kind)).ThenBy(d => d.Card.Name, StringComparer.Create(Ui.De, true)).ToList();
 
-        var result = places.Select(p => new PlaceCards(p.Id, p.Name, state.Weather(p.Id), [.. p.Rooms.OrderBy(r => r.Name, StringComparer.Create(Ui.De, true))
+        var result = places.Select(p => new PlaceCards(p.Id, p.Name, state.Weather(p.Id), [.. p.Rooms.InOrder()
             .Select(r => new RoomCards(r.Name, [.. cards.Where(c => c.RoomId == r.Id).Select(c => c.Card)])).Where(r => r.Devices.Count > 0)])).ToList();
         if (cards.Where(c => c.RoomId is null).Select(c => c.Card).ToList() is { Count: > 0 } homeless)
         {
@@ -108,7 +112,10 @@ public sealed class HomeViewer(AppDbContext db, HomeState state)
         var rules = state.Rules(device.Id);
         var climate = string.Join(" · ", new[] { now.Indoor is { } i ? $"Raum {i} °C" : null, now.Outdoor is { } o ? $"außen {o} °C" : null }.OfType<string>());
         return new DeviceView(device.Id, Words.State(can, now), note, busy, online && live?.Available == true, now.Position, now.Slats, now.On, now.Mode, now.Target,
-            now.Fan, now.Air, climate.Length > 0 ? climate : null, rules?.Why, rules?.Observed, rules?.ByHand == true);
+            now.Fan, now.Air, climate.Length > 0 ? climate : null, rules?.Why, rules?.Observed, rules?.ByHand == true)
+        {
+            My = can.My ? Words.My(now.MyPosition, now.MySlats) : null,
+        };
     }
 
     private static int Order(DeviceKind kind) => kind switch { DeviceKind.Blind => 0, DeviceKind.Shutter => 1, DeviceKind.AirConditioner => 2, _ => 3 };

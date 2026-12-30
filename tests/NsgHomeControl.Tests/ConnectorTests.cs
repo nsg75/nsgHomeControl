@@ -38,6 +38,18 @@ public class CommandTests
         DeviceCommand[] air = [new() { Target = 16 }, new() { Target = 31 }, new() { Mode = AcMode.Heat }, new() { Fan = FanLevel.High }, new() { Air = AirFlow.Both }, new() { Position = 0 }];
         Assert.All(air, c => Assert.NotNull(c.Problem(Air)));
     }
+
+    [Fact]
+    public void The_my_position_goes_alone_and_only_where_there_is_one()
+    {
+        var my = Blind with { My = true, SetMy = true };
+        Assert.Null(new DeviceCommand { My = true }.Problem(my));
+        Assert.Null(new DeviceCommand { MyPosition = 60 }.Problem(my));
+        Assert.Null(new DeviceCommand { MyPosition = 60, MySlats = 40 }.Problem(my with { SetMySlats = true }));
+        DeviceCommand[] wrong = [new() { My = true, Position = 0 }, new() { MyPosition = 60, Position = 0 }, new() { MyPosition = 101 }, new() { MyPosition = 60, MySlats = 40 }];
+        Assert.All(wrong, c => Assert.NotNull(c.Problem(my)));
+        Assert.All([new DeviceCommand { My = true }, new DeviceCommand { MyPosition = 60 }], c => Assert.NotNull(c.Problem(Blind)));
+    }
 }
 
 public class TahomaConnectorTests
@@ -45,8 +57,13 @@ public class TahomaConnectorTests
     private const string Blind = "io://1234-5678-9012/111", Shutter = "io://1234-5678-9012/333";
     private static readonly TahomaTimes Fast = new(TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(20));
 
-    private static TahomaConnector Connector(FakeClouds clouds, Memory? memory = null, TahomaTimes? times = null, string password = FakeClouds.Password)
-        => new(clouds.Tahoma(), FakeClouds.Mail, password, memory ?? new Memory(), times ?? Fast);
+    private static TahomaConnector Connector(FakeClouds clouds, Memory? memory = null, TahomaTimes? times = null, string password = FakeClouds.Password, Action<string>? trace = null)
+        => new(clouds.Tahoma(), FakeClouds.Mail, password, memory ?? new Memory(), times ?? Fast, trace);
+
+    /// <summary>As fast, and it asks at once when the feed says nothing.</summary>
+    private static readonly TahomaTimes Curious = Fast with { Check = TimeSpan.FromMilliseconds(30), Settle = TimeSpan.FromMilliseconds(50) };
+
+    private static int Asked(FakeClouds clouds) { lock (clouds.Requests) return clouds.Requests.Count(r => r.Path.EndsWith("/states/refresh", StringComparison.Ordinal)); }
 
     private static TahomaDevice Device(params string[] commands)
         => new("io://x/1", "x", "ExteriorVenetianBlind", "x", true, commands.ToHashSet(), new Dictionary<string, string>());
@@ -78,6 +95,8 @@ public class TahomaConnectorTests
         Assert.Equal("setClosure(60)", Say(device, new DeviceCommand { Position = 60 }));
         Assert.Equal("setOrientation(30)", Say(device, new DeviceCommand { Slats = 30 }));
         Assert.Equal("stop()", Say(device, new DeviceCommand { Stop = true }));
+        Assert.Equal("my()", Say(device, new DeviceCommand { My = true }));
+        Assert.Equal("setMemorized1Position(60) setMemorized1Orientation(40)", Say(device, new DeviceCommand { MyPosition = 60, MySlats = 40 }));
     }
 
     [Fact]
@@ -100,6 +119,9 @@ public class TahomaConnectorTests
         Assert.True(devices[0].Features is { UpDown: true, Slats: true, Stop: false, Position: false });
         // 124 percent: the motor never learned its running time.
         Assert.Null(devices[1].State.Position);
+        Assert.Equal(70, devices[1].State.MyPosition);
+        Assert.True(devices[1].Features is { My: true, SetMy: true, SetMySlats: false });
+        Assert.False(devices[0].Features.My);
         Assert.All(devices, d => Assert.True(d.Available));
     }
 
@@ -204,7 +226,72 @@ public class TahomaConnectorTests
         await using var connector = Connector(clouds, times: Fast with { OrderLimit = TimeSpan.FromMilliseconds(50) });
         await connector.ConnectAsync(CancellationToken.None);
         await connector.ExecuteAsync(Order(Blind, new DeviceCommand { Position = 0 }), CancellationToken.None);
-        Assert.NotNull(((OrderEnded)(await UntilAsync(connector, r => r is OrderEnded))[^1]).Problem);
+        Assert.True((OrderEnded)(await UntilAsync(connector, r => r is OrderEnded))[^1] is { Problem: not null, Unsure: true });
+    }
+
+    [Theory]
+    [InlineData("""[{"id":"other","state":"FAILED"},{"id":"exec-1","state":"COMPLETED"}]""", null, false)]
+    [InlineData("""[{"id":"exec-1","state":"FAILED","failureType":"NOANSWER"}]""", "Der Motor antwortet nicht.", false)]
+    [InlineData("[]", "TaHoma hat nicht gemeldet, ob der Befehl ausgeführt wurde.", true)]
+    public async Task An_end_the_feed_lost_is_looked_up(string history, string? problem, bool unsure)
+    {
+        var clouds = new FakeClouds { QuietFeed = true, Current = """{"id":"exec-1","state":"IN_PROGRESS"}""", History = history };
+        await using var connector = Connector(clouds, times: Curious);
+        await connector.ConnectAsync(CancellationToken.None);
+        await connector.ExecuteAsync(Order(Blind, new DeviceCommand { Position = 0 }), CancellationToken.None);
+        // While it runs nothing is said, however often it is asked.
+        var reading = UntilAsync(connector, r => r is OrderEnded);
+        await Task.Delay(200);
+        Assert.False(reading.IsCompleted);
+        clouds.Current = "";
+        Assert.Equal(new OrderEnded("order-1", problem, unsure), (await reading)[^1]);
+        Assert.Single(clouds.Commands);
+    }
+
+    [Fact]
+    public async Task A_motor_that_does_not_say_where_it_is_gets_asked()
+    {
+        var clouds = new FakeClouds { QuietFeed = true };
+        await using var connector = Connector(clouds, times: Curious);
+        await connector.ConnectAsync(CancellationToken.None);
+        // Once after the start, for nobody knows where it is.
+        await UntilAsync(connector, r => r is DevicesRead);
+        Assert.Equal(1, Asked(clouds));
+
+        clouds.ShutterAsked = 50;
+        clouds.Events.Enqueue("""[{"name":"ExecutionStateChangedEvent","execId":"exec-1","newState":"COMPLETED"}]""");
+        await connector.ExecuteAsync(Order(Shutter, new DeviceCommand { Position = 50 }), CancellationToken.None);
+        var readings = await UntilAsync(connector, r => r is DevicesRead);
+        Assert.Contains(new OrderEnded("order-1", null), readings);
+        Assert.Equal(50, ((DevicesRead)readings[^1]).Devices.Single(d => d.Key == Shutter).State.Position);
+        Assert.Equal(2, Asked(clouds));
+
+        // Now it stands where it shall: no reason to ask.
+        clouds.Events.Enqueue("""[{"name":"ExecutionStateChangedEvent","execId":"exec-1","newState":"COMPLETED"}]""");
+        await connector.ExecuteAsync(Order(Shutter, new DeviceCommand { Position = 52 }, "order-2"), CancellationToken.None);
+        await UntilAsync(connector, r => r is OrderEnded);
+        Assert.Equal(2, Asked(clouds));
+    }
+
+    [Fact]
+    public async Task The_log_tells_what_the_motor_says_but_no_secret()
+    {
+        var clouds = new FakeClouds { QuietFeed = true };
+        var lines = new List<string>();
+        await using var connector = Connector(clouds, trace: lines.Add);
+        await connector.ConnectAsync(CancellationToken.None);
+        clouds.Events.Enqueue("""
+            [{"name":"DeviceStateChangedEvent","deviceURL":"io://1234-5678-9012/333","deviceStates":[{"name":"core:ClosureState","type":1,"value":"124"},{"name":"core:RSSILevelState","type":1,"value":"40"}]},
+             {"name":"ExecutionStateChangedEvent","execId":"exec-1","newState":"COMPLETED"}]
+            """);
+        await connector.ExecuteAsync(Order(Shutter, new DeviceCommand { Position = 50 }), CancellationToken.None);
+        await UntilAsync(connector, r => r is OrderEnded);
+        Assert.Contains("Order exec-1 sent: Rollladen Bad setClosure(50)", lines);
+        Assert.Contains("Rollladen Bad reports core:ClosureState=124", lines);
+        Assert.Contains("Order exec-1 COMPLETED", lines);
+        Assert.DoesNotContain(lines, l => l.Contains("1234-5678") || l.Contains(FakeClouds.Mail) || l.Contains(FakeClouds.Password) || l.Contains(FakeClouds.SomfyToken) || l.Contains("refresh-"));
+        Assert.Equal("124", connector.Raw(Shutter)!.States["core:ClosureState"]);
+        Assert.Null(connector.Raw("io://1234-5678-9012/222"));
     }
 
     [Fact]
@@ -344,5 +431,17 @@ public class DemoTests
         Assert.Equal([5, 10, 15, 20], readings.OfType<StateReading>().Select(r => r.State.Position!.Value));
         Assert.Equal(30, readings.OfType<StateReading>().Last().State.Slats);
         Assert.Null(((OrderEnded)readings[^1]).Problem);
+    }
+
+    [Fact]
+    public async Task A_demo_blind_keeps_and_finds_its_my_position()
+    {
+        await using var demo = new DemoConnector(TimeSpan.FromMilliseconds(1));
+        await demo.ConnectAsync(CancellationToken.None);
+        await demo.ExecuteAsync(new Order("order-1", [new DeviceOrder("demo-1", new DeviceCommand { MyPosition = 15, MySlats = 70 })]), CancellationToken.None);
+        Assert.Equal(0, (await TahomaConnectorTests.UntilAsync(demo, r => r is OrderEnded)).OfType<StateReading>().Last().State.Position);
+        await demo.ExecuteAsync(new Order("order-2", [new DeviceOrder("demo-1", new DeviceCommand { My = true })]), CancellationToken.None);
+        Assert.True((await TahomaConnectorTests.UntilAsync(demo, r => r is OrderEnded)).OfType<StateReading>().Last().State is { Position: 15, Slats: 70 });
+        Assert.Equal("15", ((IConnector)demo).Raw("demo-1")!.States["demo:PositionState"]);
     }
 }

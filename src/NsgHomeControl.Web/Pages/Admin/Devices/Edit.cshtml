@@ -7,6 +7,7 @@
 }
 
 <div class="mat-stack nsh-narrow">
+    <partial name="_Messages" />
     @if (device.Gone)
     {
         <div class="mat-alert mat-alert--warning">@Ui.Icon("alert")<div class="mat-alert__body">@device.System!.Name meldet dieses Gerät nicht mehr. Kommt es zurück, gelten Name und Raum wieder.</div></div>
@@ -33,7 +34,7 @@
                     <option value="">Ohne Raum</option>
                     @foreach (var place in Model.Places)
                     {
-                        <optgroup label="@place.Name">@foreach (var room in place.Rooms.OrderBy(r => r.Name)) { <option value="@room.Id" selected="@(Model.RoomId == room.Id)">@room.Name</option> }</optgroup>
+                        <optgroup label="@place.Name">@foreach (var room in place.Rooms.InOrder()) { <option value="@room.Id" selected="@(Model.RoomId == room.Id)">@room.Name</option> }</optgroup>
                     }
                 </select>
                 <p class="mat-hint mat-m-0">Räume legst du unter <a href="/Admin/Places">Orte und Räume</a> an.@(Model.Can.Power ? " Über den Raum weiß nsgHomeControl auch, auf welche Jalousien und Rollläden die Klimaanlage warten soll." : "")</p>
@@ -79,6 +80,21 @@
             @if (device.Gone) { <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate data-confirm="@device.Name wird aus nsgHomeControl entfernt. Der Verlauf bleibt." data-confirm-ok="Entfernen">@Ui.Icon("trash")<span>Entfernen</span></button> }
         </div>
     </form>
+    @if (Model.Can.SetMy && !device.Gone)
+    {
+        <form method="post" asp-page-handler="My" class="mat-card" aria-labelledby="my">
+            <div class="mat-card__head">@Ui.Icon("star")<h2 class="mat-card__title" id="my">my-Position</h2></div>
+            <div class="mat-card__body mat-stack">
+                <p class="mat-m-0">Festgelegt: <strong>@(Words.My(Model.State.MyPosition, Model.State.MySlats) ?? "nicht bekannt")</strong></p>
+                <div class="nsh-pair">
+                    <div class="mat-field"><label class="mat-label" for="my-position">Höhe (%)</label><input class="mat-input" type="number" id="my-position" name="myPosition" value="@(Model.State.Position ?? Model.State.MyPosition)" min="0" max="100" step="1" required /></div>
+                    @if (Model.Can.SetMySlats) { <div class="mat-field"><label class="mat-label" for="my-slats">Lamellen (%)</label><input class="mat-input" type="number" id="my-slats" name="mySlats" value="@(Model.State.Slats ?? Model.State.MySlats)" min="0" max="100" step="1" /></div> }
+                </div>
+                <p class="mat-hint mat-m-0">0 ist oben@(Model.Can.SetMySlats ? " und offen" : ""), 100 ist unten@(Model.Can.SetMySlats ? " und geschlossen" : ""). Eingetragen ist die Stellung, in der das Gerät gerade steht, soweit sie bekannt ist. Die my-Position merkt sich der Motor selbst: Die alte wird überschrieben, auch für die Taste „my“ am Wandschalter.</p>
+            </div>
+            <div class="mat-card__foot nsh-foot"><button type="submit" class="mat-btn mat-btn--secondary">@Ui.Icon("star")<span>Als my-Position festlegen</span></button></div>
+        </form>
+    }
     <section class="mat-card" aria-labelledby="facts">
         <div class="mat-card__head">@Ui.Icon("info")<h2 class="mat-card__title" id="facts">Aus dem System</h2></div>
         <div class="mat-card__body">
@@ -88,7 +104,22 @@
                 <dt>Typ dort</dt><dd>@device.VendorType</dd>
                 <dt>Kann</dt><dd>@Words.Of(Model.Can)</dd>
                 <dt>Letzte Meldung</dt><dd>@Ui.Moment(Model.LastSeenUtc)</dd>
+                @if (Model.Drives) { <dt>Stellung</dt><dd>@Words.State(Model.Can, Model.State)@(Model.State.PositionAssumed ? ". Das Gerät meldet seine Höhe nicht selbst, das ist die zuletzt gesendete." : "")</dd> }
             </dl>
+            @if (Model.Raw is { } raw)
+            {
+                <details class="mat-collapse">
+                    <summary>Rohdaten aus @device.System!.Name @Ui.Icon("chevron-down", "mat-accordion__chev")</summary>
+                    <div class="mat-accordion__body mat-stack nsh-raw">
+                        @if (raw.States.Count == 0) { <p class="mat-muted mat-m-0">Das Gerät meldet gerade keine Werte.</p> }
+                        else
+                        {
+                            <dl class="mat-kv">@foreach (var (name, value) in raw.States.OrderBy(s => s.Key, StringComparer.Ordinal)) { <dt>@name</dt><dd>@value</dd> }</dl>
+                        }
+                        <p class="mat-muted mat-m-0">Befehle: @string.Join(", ", raw.Commands.Order(StringComparer.Ordinal))</p>
+                    </div>
+                </details>
+            }
         </div>
     </section>
 </div>

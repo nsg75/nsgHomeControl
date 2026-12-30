@@ -17,7 +17,11 @@ public abstract record Reading;
 public sealed record StateReading(string DeviceKey, DeviceState State, bool Available) : Reading;
 
 /// <summary>An order is over. <paramref name="Problem"/> is null when it was carried out.</summary>
-public sealed record OrderEnded(string OrderId, string? Problem) : Reading;
+/// <param name="Unsure">The system took it but never said how it ended.</param>
+public sealed record OrderEnded(string OrderId, string? Problem, bool Unsure = false) : Reading;
+
+/// <summary>What the system itself says about a device, untranslated, for whoever wants to know why something is shown the way it is.</summary>
+public sealed record RawDevice(IReadOnlyCollection<string> Commands, IReadOnlyDictionary<string, string> States);
 
 /// <summary>The list was read again: devices may be new, renamed or gone.</summary>
 public sealed record DevicesRead(IReadOnlyList<FoundDevice> Devices) : Reading;
@@ -39,6 +43,9 @@ public interface IConnector : IAsyncDisposable
     /// so the connector reads the state instead.
     /// </summary>
     Task ExecuteAsync(Order order, CancellationToken ct);
+
+    /// <summary>The device in the words of its system; null when there is nothing to show.</summary>
+    RawDevice? Raw(string deviceKey) => null;
 }
 
 /// <summary>What a connector keeps between two starts, above all the token of its sign-in; the app stores it encrypted.</summary>
@@ -54,6 +61,9 @@ public sealed record ConnectorField(string Key, string Label, bool Secret, strin
 public sealed record ConnectorContext(HttpClient Http, IReadOnlyDictionary<string, string> Settings, IConnectorMemory Memory)
 {
     public string this[string key] => Settings.GetValueOrDefault(key) ?? "";
+
+    /// <summary>Takes what a connector sends and hears, for the log. Never credentials.</summary>
+    public Action<string>? Trace { get; init; }
 }
 
 /// <summary>A kind of system the app can connect: its name, its form and how to make a connection.</summary>

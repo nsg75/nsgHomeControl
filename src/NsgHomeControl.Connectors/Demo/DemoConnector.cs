@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 
 namespace NsgHomeControl.Connectors.Demo;
@@ -15,8 +16,8 @@ public sealed class DemoConnector(TimeSpan? step = null, TimeSpan? drift = null)
 
     private const int Speed = 5, Warm = 27;
 
-    private static readonly DeviceFeatures Blind = new() { UpDown = true, Position = true, Stop = true, Slats = true };
-    private static readonly DeviceFeatures Shutter = new() { UpDown = true, Position = true, Stop = true };
+    private static readonly DeviceFeatures Blind = new() { UpDown = true, Position = true, Stop = true, Slats = true, My = true, SetMy = true, SetMySlats = true };
+    private static readonly DeviceFeatures Shutter = new() { UpDown = true, Position = true, Stop = true, My = true, SetMy = true };
     private static readonly DeviceFeatures Air = new()
     {
         Power = true,
@@ -40,9 +41,9 @@ public sealed class DemoConnector(TimeSpan? step = null, TimeSpan? drift = null)
     private readonly List<Reading> _ready = [];
     private readonly Dictionary<string, Thing> _things = new[]
     {
-        new FoundDevice("demo-1", "Jalousie Wohnzimmer", DeviceKind.Blind, "Demo", Blind, new DeviceState { Position = 0, Slats = 0 }, true),
-        new FoundDevice("demo-2", "Jalousie Küche", DeviceKind.Blind, "Demo", Blind, new DeviceState { Position = 100, Slats = 50 }, true),
-        new FoundDevice("demo-3", "Rollladen Schlafzimmer", DeviceKind.Shutter, "Demo", Shutter, new DeviceState { Position = 40 }, true),
+        new FoundDevice("demo-1", "Jalousie Wohnzimmer", DeviceKind.Blind, "Demo", Blind, new DeviceState { Position = 0, Slats = 0, MyPosition = 60, MySlats = 40 }, true),
+        new FoundDevice("demo-2", "Jalousie Küche", DeviceKind.Blind, "Demo", Blind, new DeviceState { Position = 100, Slats = 50, MyPosition = 100, MySlats = 30 }, true),
+        new FoundDevice("demo-3", "Rollladen Schlafzimmer", DeviceKind.Shutter, "Demo", Shutter, new DeviceState { Position = 40, MyPosition = 80 }, true),
         new FoundDevice("demo-4", "Klimaanlage Schlafzimmer", DeviceKind.AirConditioner, "Demo", Air,
             new DeviceState { On = false, Mode = AcMode.Cool, Target = 22, Fan = FanLevel.Auto, Air = AirFlow.Still, Indoor = Warm, Outdoor = 29 }, true),
     }.ToDictionary(d => d.Key, d => new Thing(d));
@@ -81,12 +82,25 @@ public sealed class DemoConnector(TimeSpan? step = null, TimeSpan? drift = null)
             {
                 var thing = _things[key];
                 if (thing.OrderId is { } old && old != order.Id) _ready.Add(new OrderEnded(old, "Abgebrochen, weil ein anderer Befehl dazwischenkam."));
-                (thing.Goal, thing.OrderId) = (command, order.Id);
+                (thing.Goal, thing.OrderId) = (command.My ? new DeviceCommand { Position = thing.State.MyPosition, Slats = thing.State.MySlats } : command, order.Id);
             }
         }
 
         _wake.Release();
         return Task.CompletedTask;
+    }
+
+    public RawDevice? Raw(string deviceKey)
+    {
+        lock (_gate)
+        {
+            if (!_things.TryGetValue(deviceKey, out var thing)) return null;
+            var states = new Dictionary<string, string>();
+            if (thing.State.Position is { } position) states["demo:PositionState"] = position.ToString(CultureInfo.InvariantCulture);
+            if (thing.State.Slats is { } slats) states["demo:SlatsState"] = slats.ToString(CultureInfo.InvariantCulture);
+            if (thing.State.On is { } on) states["demo:OnOffState"] = on ? "on" : "off";
+            return new RawDevice(thing.State.Position is null ? ["on", "off"] : ["up", "down", "stop", "my"], states);
+        }
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
@@ -111,6 +125,8 @@ public sealed class DemoConnector(TimeSpan? step = null, TimeSpan? drift = null)
             Position = position,
             // On the way down the slats hang closed; they turn when the blind has arrived.
             Slats = !thing.Device.Features.Slats || goal.Stop ? now.Slats : arrived ? goal.Slats ?? (goal.Position is > 0 ? 100 : now.Slats) : position > now.Position ? 100 : now.Slats,
+            MyPosition = goal.MyPosition ?? now.MyPosition,
+            MySlats = goal.MySlats ?? now.MySlats,
             On = goal.On ?? now.On,
             Mode = goal.Mode ?? now.Mode,
             Target = goal.Target ?? now.Target,

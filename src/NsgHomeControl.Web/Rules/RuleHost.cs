@@ -333,11 +333,11 @@ public sealed class RuleHost(IServiceScopeFactory scopes, HomeState state, Syste
             }
 
             if (!_outages.TryGetValue(system.Id, out var outage)) _outages[system.Id] = outage = (now, false);
-            var down = house.Devices.Where(d => d.SystemId == system.Id && d.Kind == DeviceKind.Blind && state.Device(d.Id)?.State.Position is not 0).Select(d => d.Name).ToList();
+            var down = house.Devices.Where(d => d.SystemId == system.Id && d.Kind == DeviceKind.Blind && state.Device(d.Id)?.State is not { Position: 0, PositionAssumed: false }).Select(d => d.Name).ToList();
             if (outage.Told || phase != SystemPhase.Refused && now - outage.Since < (down.Count > 0 ? OutageWithBlindDown : OutageAfter)) continue;
             _outages[system.Id] = outage with { Told = true };
             notifier.Post(key, $"{system.Name} ist nicht erreichbar", (phase == SystemPhase.Refused ? "Die Anmeldung wurde abgelehnt. Bitte prüf die Zugangsdaten in nsgHomeControl."
-                : "nsgHomeControl kann die Geräte gerade nicht bewegen und versucht es weiter.") + (down.Count > 0 ? $" Nicht oben: {Words.List(down)}. Bei Wind bitte am Wandschalter hochfahren." : ""));
+                : "nsgHomeControl kann die Geräte gerade nicht bewegen und versucht es weiter.") + (down.Count > 0 ? $" Nicht sicher oben: {Words.List(down)}. Bei Wind bitte am Wandschalter hochfahren." : ""));
         }
     }
 }

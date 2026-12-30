@@ -82,6 +82,12 @@ public class AutomationTests
         Assert.Equal("Oben, weil Böen bis 60 km/h erwartet werden.", (await anna.StateAsync(device.Id)).GetProperty("why").GetString());
         Assert.Equal("Oben, weil Böen bis 60 km/h erwartet werden.", await HomeBrowser.ProblemAsync(await anna.CommandAsync($"/home/devices/{device.Id}", new { position = 100 })));
         Assert.Equal(HttpStatusCode.BadRequest, (await anna.CommandAsync($"/home/devices/{device.Id}", new { slats = 20 })).StatusCode);
+        Assert.Equal("Oben, weil Böen bis 60 km/h erwartet werden.", await HomeBrowser.ProblemAsync(await anna.CommandAsync($"/home/devices/{device.Id}", new { my = true })));
+        // Setting it might move the motor as well.
+        var admin = await app.SignInAsync();
+        await admin.PostAsync($"/Admin/Devices/Edit/{device.Id}?handler=My", new() { ["myPosition"] = "50" }, $"/Admin/Devices/Edit/{device.Id}");
+        Assert.Contains("gerade nicht festlegen", await admin.GetAsync($"/Admin/Devices/Edit/{device.Id}"));
+        Assert.Single(Orders(app));
         Assert.Equal(HttpStatusCode.NoContent, (await anna.CommandAsync($"/home/devices/{device.Id}", new { stop = true })).StatusCode);
         Assert.Contains("Windschutz", await anna.GetAsync("/History"));
 

@@ -14,6 +14,9 @@ public sealed record LiveDevice(DeviceState State, bool Available, DateTime? AtU
 {
     /// <summary>When its last order was over, and whether it was carried out.</summary>
     public (DateTime AtUtc, bool Well)? Ended { get; init; }
+
+    /// <summary>What the order it is working on wants of it.</summary>
+    public DeviceCommand? Command { get; init; }
 }
 
 /// <summary>What the rules want of a device, in words for the overview.</summary>
@@ -91,24 +94,28 @@ public sealed class HomeState
     public void Set(int deviceId, LiveDevice device) => _devices[deviceId] = device;
 
     /// <summary>
-    /// Takes over what a device reports and answers what was known before. The order it is working on stays, also when that is being sent at
-    /// this very moment.
+    /// Takes over what a device reports and answers what was known before and what is known now. The order it is working on stays, also when that
+    /// is being sent at this very moment.
     /// </summary>
-    public LiveDevice? Report(int deviceId, DeviceState now, bool available)
+    public (LiveDevice? Before, LiveDevice Now) Report(int deviceId, DeviceState state, bool available)
     {
         LiveDevice? before = null;
-        _devices.AddOrUpdate(deviceId, _ =>
+        var now = _devices.AddOrUpdate(deviceId, _ =>
         {
             before = null;
-            return new LiveDevice(now, available, DateTime.UtcNow, null);
+            return new LiveDevice(state, available, DateTime.UtcNow, null);
         }, (_, old) =>
         {
             before = old;
-            return old with { State = now, Available = available, AtUtc = DateTime.UtcNow };
+            return old with { State = Assumption.Keep(old.State, state), Available = available, AtUtc = DateTime.UtcNow };
         });
-        if (before?.State != now || before.Available != available) Signal();
-        return before;
+        if (before?.State != now.State || before.Available != available) Signal();
+        return (before, now);
     }
+
+    /// <summary>An order goes out to the device. One that was still running is broken off by it.</summary>
+    public void Begin(int deviceId, string orderId, DeviceCommand command)
+        => Update(deviceId, d => d with { OrderId = orderId, Command = command, State = d is { OrderId: not null, Command: { } broken } ? Assumption.Lost(d.State, broken) : d.State });
 
     public void Set(int systemId, SystemStatus status)
     {
@@ -123,9 +130,13 @@ public sealed class HomeState
     }
 
     /// <summary>The order a device worked on is over.</summary>
-    public void End(int deviceId, string? orderId, bool well)
+    /// <param name="then">What that means for its state.</param>
+    public void End(int deviceId, string? orderId, bool well, Func<DeviceState, DeviceCommand, DeviceState>? then = null)
     {
-        Update(deviceId, d => d.OrderId is null || orderId is not null && d.OrderId != orderId ? d : d with { OrderId = null, Ended = (DateTime.UtcNow, well) });
+        Update(deviceId, d => d.OrderId is null || orderId is not null && d.OrderId != orderId ? d : d with
+        {
+            OrderId = null, Command = null, Ended = (DateTime.UtcNow, well), State = then is not null && d.Command is { } command ? then(d.State, command) : d.State,
+        });
         Signal();
     }
 

@@ -31,6 +31,11 @@ public sealed record TahomaDevice(
 
 public sealed record TahomaCommand(string Name, params object[] Parameters);
 
+/// <summary>What the cloud says about an execution when it is asked.</summary>
+/// <param name="State">COMPLETED, FAILED or what it is doing; null: the cloud does not know it.</param>
+/// <param name="Running">It is still on the list of those that run.</param>
+public sealed record TahomaExecution(string? State, string? FailureType, bool Running);
+
 /// <summary>One line of the event feed; only the fields nsgHomeControl uses.</summary>
 public sealed record TahomaEvent(string Name, string? ExecutionId, string? NewState, string? FailureType, string? DeviceUrl)
 {
@@ -153,6 +158,29 @@ public sealed class TahomaCloud(HttpClient http, TahomaEndpoints? endpoints = nu
         };
         return (await CallAsync(HttpMethod.Post, "exec/apply", body, ct)).Text("execId")
                ?? throw new CloudException(CloudFailure.Unexpected, "TaHoma hat den Befehl nicht bestätigt.");
+    }
+
+    /// <summary>Asks the motor how it stands. The answer comes with the events, if the motor gives one.</summary>
+    public Task RefreshDeviceAsync(string deviceUrl, CancellationToken ct)
+        => CallAsync(HttpMethod.Post, $"setup/devices/{Uri.EscapeDataString(deviceUrl)}/states/refresh", null, ct);
+
+    /// <summary>How an execution stands or ended, for when the event feed does not say it.</summary>
+    public async Task<TahomaExecution> FindExecutionAsync(string id, CancellationToken ct)
+    {
+        CloudException? refused = null;
+        try
+        {
+            var running = await CallAsync(HttpMethod.Get, $"exec/current/{Uri.EscapeDataString(id)}", null, ct);
+            if ((running.Text("state") ?? running.Text("id")) is { } state) return new TahomaExecution(state, null, true);
+        }
+        catch (CloudException ex) when (ex.Failure == CloudFailure.Unexpected)
+        {
+            refused = ex;
+        }
+
+        var past = ((JsonElement?)await CallAsync(HttpMethod.Get, "history/executions", null, ct)).Items().FirstOrDefault(e => e.Text("id") == id);
+        if (past.Text("state") is null && refused is not null) throw refused;
+        return new TahomaExecution(past.Text("state"), past.Text("failureType"), false);
     }
 
     private async Task<JsonElement> CallAsync(HttpMethod method, string path, JsonNode? body, CancellationToken ct)

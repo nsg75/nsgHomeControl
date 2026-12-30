@@ -122,6 +122,90 @@ public class OperatingTests
     }
 
     [Fact]
+    public async Task Without_a_word_from_the_motor_the_page_shows_where_it_was_sent()
+    {
+        var app = new HomeApp();
+        await app.AddSystemAsync();
+        var host = app.Services.GetRequiredService<SystemHost>();
+        var admin = await app.SignInAsync();
+        var shutter = await app.DeviceAsync("k3");
+        async Task<string?> StatusAsync() => (await admin.StateAsync(shutter.Id)).GetProperty("status").GetString();
+        async Task EndAsync(string? problem, bool unsure)
+        {
+            app.Vendor.Say(new StateReading("k3", new DeviceState(), true), new OrderEnded(app.Vendor.Orders[^1].Id, problem, unsure), new StateReading("k3", new DeviceState(), true));
+            await HomeApp.UntilAsync(async () => (await app.EntriesAsync()).All(e => e.Outcome != EntryOutcome.Sent));
+        }
+
+        Assert.Equal("Position unbekannt", await StatusAsync());
+        await host.SendAsync([shutter.Id], new DeviceCommand { Position = 50 }, Origin.Of(null), default);
+        await EndAsync(null, false);
+        Assert.Equal("Vermutlich 50 % unten", await StatusAsync());
+        // Not confirmed, but most likely done.
+        await host.SendAsync([shutter.Id], new DeviceCommand { Position = 70 }, Origin.Of(null), default);
+        await EndAsync("Nicht gemeldet.", true);
+        Assert.Equal("Vermutlich 70 % unten", await StatusAsync());
+        Assert.False((await admin.StateAsync(shutter.Id)).GetProperty("busy").GetBoolean());
+        Assert.Equal([EntryOutcome.Done, EntryOutcome.Unknown], (await app.EntriesAsync()).Select(e => e.Outcome));
+        Assert.Contains("die zuletzt gesendete", await admin.GetAsync($"/Admin/Devices/Edit/{shutter.Id}"));
+        // Stopped by a hand at the wall: it stands anywhere.
+        await host.SendAsync([shutter.Id], new DeviceCommand { Position = 0 }, Origin.Of(null), default);
+        await EndAsync("Abgebrochen.", false);
+        Assert.Equal("Position unbekannt", await StatusAsync());
+        await host.SendAsync([shutter.Id], new DeviceCommand { Position = 30 }, Origin.Of(null), default);
+        await EndAsync(null, false);
+
+        // It is still there after a restart, and what the motor says then is no hand.
+        app.Vendor.Devices[2] = app.Vendor.Devices[2] with { State = new DeviceState { MyPosition = 60 } };
+        await using var again = await app.RestartAsync();
+        await again.PhaseAsync(1, SystemPhase.Online);
+        admin = await again.SignInAsync();
+        Assert.Equal("Vermutlich 30 % unten", await StatusAsync());
+        again.Vendor.Say(new StateReading("k3", new DeviceState { Position = 40, MyPosition = 60 }, true));
+        await HomeApp.UntilAsync(async () => await StatusAsync() == "40 % unten");
+        Assert.DoesNotContain(await again.EntriesAsync(), e => e.Source == EntrySource.Outside);
+        // From now on it is.
+        again.Vendor.Say(new StateReading("k3", new DeviceState { Position = 90, MyPosition = 60 }, true));
+        await HomeApp.UntilAsync(async () => (await again.EntriesAsync()).Any(e => e.Source == EntrySource.Outside));
+    }
+
+    [Fact]
+    public async Task Everyone_drives_to_the_my_position_and_an_administrator_sets_it()
+    {
+        await using var app = new HomeApp();
+        app.Vendor.Devices[0] = app.Vendor.Devices[0] with
+        {
+            Features = FakeVendor.BlindFeatures with { My = true, SetMy = true, SetMySlats = true }, State = new DeviceState { Position = 45, Slats = 20, MyPosition = 60, MySlats = 40 },
+        };
+        await app.AddSystemAsync();
+        await app.AddUserAsync();
+        var anna = await app.SignInAsync("anna", HomeApp.UserPassword);
+        var (blind, other) = (await app.DeviceAsync("k1"), await app.DeviceAsync("k2"));
+        Assert.Equal("60 % unten, Lamellen 40 %", (await anna.StateAsync(blind.Id)).GetProperty("my").GetString());
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(await anna.GetAsync("/"), "my-Position anfahren"));
+        Assert.Equal(HttpStatusCode.NoContent, (await anna.CommandAsync($"/home/devices/{blind.Id}", new { my = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await anna.CommandAsync($"/home/devices/{other.Id}", new { my = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await anna.CommandAsync($"/home/devices/{blind.Id}", new { myPosition = 10 })).StatusCode);
+        Assert.Equal(new DeviceCommand { My = true }, Assert.Single(app.Vendor.Orders).Devices.Single().Command);
+        app.Vendor.Say(new OrderEnded(app.Vendor.Orders[0].Id, null));
+
+        var page = $"/Admin/Devices/Edit/{blind.Id}";
+        var admin = await app.SignInAsync();
+        var form = await admin.GetAsync(page);
+        // The form starts with where it stands right now.
+        Assert.Contains("name=\"myPosition\" value=\"45\"", form);
+        Assert.Contains("name=\"mySlats\" value=\"20\"", form);
+        Assert.DoesNotContain("name=\"myPosition\"", await admin.GetAsync($"/Admin/Devices/Edit/{other.Id}"));
+        await admin.PostAsync(page + "?handler=My", new() { ["myPosition"] = "", ["mySlats"] = "20" }, page);
+        Assert.Contains("trag die Höhe ein", await admin.GetAsync(page));
+        await admin.PostAsync(page + "?handler=My", new() { ["myPosition"] = "45", ["mySlats"] = "20" }, page);
+        Assert.Equal(new DeviceCommand { MyPosition = 45, MySlats = 20 }, app.Vendor.Orders[^1].Devices.Single().Command);
+        app.Vendor.Say(new OrderEnded(app.Vendor.Orders[^1].Id, null));
+        await HomeApp.UntilAsync(async () => (await app.EntriesAsync()).All(e => e.Outcome == EntryOutcome.Done));
+        Assert.Equal(["my-Position", "my-Position neu festgelegt: 45 % unten, Lamellen 20 %"], (await app.EntriesAsync()).Select(e => e.Text));
+        Assert.Equal("45 % unten, Lamellen 20 %", (await admin.StateAsync(blind.Id)).GetProperty("my").GetString());
+    }
+
+    [Fact]
     public async Task What_makes_no_sense_never_leaves_the_house()
     {
         await using var app = new HomeApp();
@@ -366,6 +450,27 @@ public class SetupTests
         var device = await app.DeviceAsync("k1");
         await admin.PostAsync($"/Admin/Devices/Edit/{device.Id}", new() { ["RoomId"] = room.Id.ToString() });
         Assert.Contains(">Wohnzimmer</h3>", await admin.GetAsync("/"));
+
+        // As they were added, then as they were sorted; the open overview notices it.
+        await admin.PostAsync("/Admin/Places/Edit/1?handler=Room", new() { ["roomName"] = "Bad" }, "/Admin/Places/Edit/1");
+        var bath = await app.DbAsync(db => db.Rooms.SingleAsync(r => r.Name == "Bad"));
+        await admin.PostAsync($"/Admin/Devices/Edit/{(await app.DeviceAsync("k3")).Id}", new() { ["RoomId"] = bath.Id.ToString() });
+        async Task<(bool BathFirst, string Layout)> OverviewAsync()
+        {
+            var home = await admin.GetAsync("/");
+            return (home.IndexOf(">Bad</h3>", StringComparison.Ordinal) < home.IndexOf(">Wohnzimmer</h3>", StringComparison.Ordinal),
+                System.Text.RegularExpressions.Regex.Match(home, "data-layout=\"([^\"]+)\"").Groups[1].Value);
+        }
+
+        var before = await OverviewAsync();
+        await admin.PostAsync("/Admin/Places/Edit/1?handler=RoomUp", new() { ["room"] = bath.Id.ToString() }, "/Admin/Places/Edit/1");
+        var after = await OverviewAsync();
+        Assert.False(before.BathFirst);
+        Assert.True(after.BathFirst);
+        Assert.NotEqual(before.Layout, after.Layout);
+        // The first one stays where it is.
+        await admin.PostAsync("/Admin/Places/Edit/1?handler=RoomUp", new() { ["room"] = bath.Id.ToString() }, "/Admin/Places/Edit/1");
+        Assert.True((await OverviewAsync()).BathFirst);
         await admin.PostAsync("/Admin/Places/Edit/1?handler=DeleteRoom", new() { ["room"] = room.Id.ToString() }, "/Admin/Places/Edit/1");
         Assert.Null((await app.DeviceAsync("k1")).RoomId);
         var abroad = await admin.PostAsync("/Admin/Places/Edit", new() { ["Name"] = "Paris", ["Latitude"] = "48.86", ["Longitude"] = "2.35" });
@@ -457,6 +562,9 @@ public class WordsTests
         Assert.Equal("Aus", Words.State(air, new DeviceState { On = false, Mode = AcMode.Heat, Target = 21 }));
         Assert.Equal("Position unbekannt", Words.State(FakeVendor.BlindFeatures, new DeviceState()));
         Assert.Equal("Oben", Words.State(FakeVendor.BlindFeatures, new DeviceState { Position = 0, Slats = 50 }));
+        Assert.Equal("Vermutlich oben", Words.State(FakeVendor.BlindFeatures, new DeviceState { Position = 0, PositionAssumed = true }));
+        Assert.Equal("Vermutlich 50 % unten, Lamellen 30 %", Words.State(FakeVendor.BlindFeatures, new DeviceState { Position = 50, PositionAssumed = true, Slats = 30, SlatsAssumed = true }));
+        Assert.Equal("50 % unten, Lamellen vermutlich 30 %", Words.State(FakeVendor.BlindFeatures, new DeviceState { Position = 50, Slats = 30, SlatsAssumed = true }));
     }
 
     [Fact]

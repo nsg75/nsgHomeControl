@@ -89,12 +89,24 @@ public sealed class EditModel(AppDbContext db, OpenMeteo openMeteo, WeatherHost 
         else if (place.Rooms.Any(r => r.Id != room && r.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase))) TempData["Problem"] = $"Den Raum „{name}“ gibt es schon.";
         else
         {
-            if (room is null) place.Rooms.Add(new Room { Name = name });
+            if (room is null) place.Rooms.Add(new Room { Name = name, Rank = place.Rooms.Select(r => r.Rank).DefaultIfEmpty().Max() + 1 });
             else if (place.Rooms.FirstOrDefault(r => r.Id == room) is { } known) known.Name = name;
             await db.SaveChangesAsync(ct);
             TempData["Message"] = $"Der Raum „{name}“ ist gespeichert.";
         }
 
+        return RedirectToPage(new { id });
+    }
+
+    /// <summary>Puts a room before the one above it.</summary>
+    public async Task<IActionResult> OnPostRoomUpAsync(int? id, int room, CancellationToken ct)
+    {
+        if (!await LoadAsync(id, ct) || Place is not { } place) return NotFound();
+        var rooms = place.Rooms.InOrder().ToList();
+        var at = rooms.FindIndex(r => r.Id == room);
+        if (at > 0) (rooms[at - 1], rooms[at]) = (rooms[at], rooms[at - 1]);
+        for (var i = 0; i < rooms.Count; i++) rooms[i].Rank = i + 1;
+        await db.SaveChangesAsync(ct);
         return RedirectToPage(new { id });
     }
 

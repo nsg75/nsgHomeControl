@@ -66,6 +66,12 @@ public sealed class FakeClouds : HttpMessageHandler
     public bool ListenerGone { get; set; }
     public bool BoxAlive { get; set; } = true;
     public bool Down { get; set; }
+    /// <summary>What the cloud answers about a running execution, and its list of past ones.</summary>
+    public string Current { get; set; } = "";
+    public string History { get; set; } = "[]";
+    /// <summary>Where the shutter says it is, 124 meaning that its motor does not know; after it was asked it says <see cref="ShutterAsked"/>.</summary>
+    public int ShutterClosure { get; set; } = 124;
+    public int? ShutterAsked { get; set; }
     public string CurrentSomfyToken => _signIns < 2 ? SomfyToken : $"{SomfyToken}-{_signIns}";
     private int _signIns;
 
@@ -96,7 +102,7 @@ public sealed class FakeClouds : HttpMessageHandler
     private (HttpStatusCode, string) Answer(string host, string path, string body, string? deviceId) => host switch
     {
         "account.test" => Somfy(body),
-        "overkiz.test" => Overkiz(path["/api/".Length..]),
+        "overkiz.test" => Overkiz(Uri.UnescapeDataString(path["/api/".Length..])),
         _ => Toshiba(path, body, deviceId),
     };
 
@@ -125,7 +131,7 @@ public sealed class FakeClouds : HttpMessageHandler
     private (HttpStatusCode, string) Overkiz(string path) => path switch
     {
         "setup/gateways" => (HttpStatusCode.OK, $$"""[{"gatewayId":"1234-5678-9012","alive":{{(BoxAlive ? "true" : "false")}}}]"""),
-        "setup/devices" => (HttpStatusCode.OK, """
+        "setup/devices" => (HttpStatusCode.OK, $$"""
             [
               {"deviceURL":"internal://1234-5678-9012/pod/0","label":"Box","uiClass":"Pod"},
               {"deviceURL":"io://1234-5678-9012/111","label":"Jalousie Wohnzimmer","available":true,
@@ -135,17 +141,26 @@ public sealed class FakeClouds : HttpMessageHandler
               {"deviceURL":"io://1234-5678-9012/222","label":"Fenster Bad","uiClass":"Window","available":true,
                "definition":{"commands":[{"commandName":"open"},{"commandName":"close"}]},"states":[]},
               {"deviceURL":"io://1234-5678-9012/333","label":"Rollladen Bad ","uiClass":"RollerShutter","available":true,
-               "definition":{"commands":[{"commandName":"up"},{"commandName":"setClosure"}]},
-               "states":[{"name":"core:ClosureState","type":1,"value":124},{"name":"io:PriorityLockOriginatorState","type":3,"value":"unknown"}]},
+               "definition":{"commands":[{"commandName":"up"},{"commandName":"setClosure"},{"commandName":"my"},{"commandName":"setMemorized1Position"}]},
+               "states":[{"name":"core:ClosureState","type":1,"value":{{ShutterClosure}}},{"name":"core:Memorized1PositionState","type":1,"value":70},{"name":"io:PriorityLockOriginatorState","type":3,"value":"unknown"}]},
               {"deviceURL":"ogp://1234-5678-9012/444","label":"OGP KNX Bridge","uiClass":"ProtocolGateway","available":true}
             ]
             """),
         "events/register" => (HttpStatusCode.OK, """{"id":"listener-1"}"""),
         "events/listener-1/fetch" => Feed(),
         "events/listener-1/unregister" => (HttpStatusCode.NoContent, ""),
+        "exec/current/" + Execution => (HttpStatusCode.OK, Current),
+        "history/executions" => (HttpStatusCode.OK, History),
+        "setup/devices/io://1234-5678-9012/333/states/refresh" => (HttpStatusCode.OK, Asked()),
         "exec/apply" => (HttpStatusCode.OK, $$"""{"execId":"{{Execution}}"}"""),
         _ => (HttpStatusCode.NotFound, """{"errorCode":"INVALID_API_CALL","error":"No such resource"}"""),
     };
+
+    private string Asked()
+    {
+        ShutterClosure = ShutterAsked ?? ShutterClosure;
+        return "";
+    }
 
     private (HttpStatusCode, string) Toshiba(string path, string body, string? deviceId)
     {

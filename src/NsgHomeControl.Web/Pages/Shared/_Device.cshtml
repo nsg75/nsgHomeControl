@@ -29,12 +29,13 @@
             </div>
         }
 
-        @if (can.UpDown || can.Stop)
+        @if (can.UpDown || can.Stop || can.My)
         {
             <div class="mat-btn-group nsh-move" role="group" aria-label="@Model.Name fahren">
                 @if (can.UpDown) { <button type="button" class="mat-btn mat-btn--secondary" data-send='{"position":0}'>@Ui.Icon("arrow-up")<span>Hoch</span></button> }
                 @if (can.Stop) { <button type="button" class="mat-btn mat-btn--secondary" data-send='{"stop":true}'>@Ui.Icon("stop")<span>Stopp</span></button> }
                 @if (can.UpDown) { <button type="button" class="mat-btn mat-btn--secondary" data-send='{"position":100}'>@Ui.Icon("arrow-down")<span>Runter</span></button> }
+                @if (can.My) { <button type="button" class="mat-btn mat-btn--secondary" data-send='{"my":true}' data-my aria-label="my-Position anfahren">@Ui.Icon("star")<span>my</span></button> }
             </div>
         }
         @if (can.Position)

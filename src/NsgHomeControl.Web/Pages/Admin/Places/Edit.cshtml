@@ -57,7 +57,8 @@
         <section class="mat-card" aria-labelledby="rooms">
             <div class="mat-card__head">@Ui.Icon("layers")<h2 class="mat-card__title" id="rooms">Räume</h2></div>
             <div class="mat-card__body mat-stack">
-                @foreach (var room in known.Rooms.OrderBy(r => r.Name))
+                @if (known.Rooms.Count > 1) { <p class="mat-hint mat-m-0">In dieser Reihenfolge stehen die Räume auch in der Übersicht. Mit dem Pfeil rückt ein Raum einen Platz nach vorn.</p> }
+                @foreach (var (room, i) in known.Rooms.InOrder().Select((r, i) => (r, i)))
                 {
                     <div class="nsh-room-row">
                         <form method="post" asp-page-handler="Room">
@@ -65,6 +66,13 @@
                             <input class="mat-input" name="roomName" value="@room.Name" maxlength="40" required aria-label="Name des Raums @room.Name" />
                             <button type="submit" class="mat-btn mat-btn--secondary mat-btn--icon" aria-label="@room.Name umbenennen" data-tip="Umbenennen">@Ui.Icon("save")</button>
                         </form>
+                        @if (known.Rooms.Count > 1)
+                        {
+                            <form method="post" asp-page-handler="RoomUp">
+                                <input type="hidden" name="room" value="@room.Id" />
+                                <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon" disabled="@(i == 0)" aria-label="@room.Name vorziehen" data-tip="Vorziehen">@Ui.Icon("arrow-up")</button>
+                            </form>
+                        }
                         <form method="post" asp-page-handler="DeleteRoom" data-confirm="Der Raum „@room.Name“ wird entfernt. Seine Geräte bleiben, stehen dann aber ohne Raum da." data-confirm-title="Raum entfernen?" data-confirm-ok="Entfernen" data-confirm-danger>
                             <input type="hidden" name="room" value="@room.Id" />
                             <button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon" aria-label="@room.Name entfernen" data-tip="Entfernen">@Ui.Icon("trash")</button>

@@ -77,6 +77,8 @@
       select.disabled = !usable;
     });
     this.el.querySelectorAll('[data-send]').forEach(function (b) { b.disabled = !now.ready; });
+    var my = this.find('my');
+    if (my) { my.setAttribute('data-tip', 'my-Position' + (now.my ? ': ' + now.my : '')); }
   };
 
   Card.prototype.range = function (key, now) {
@@ -106,8 +108,8 @@
       if (!button || button.disabled) { return; }
       if (button.hasAttribute('data-send')) {
         var command = JSON.parse(button.getAttribute('data-send'));
-        // After a stop the device tells where it is.
-        if (command.stop) { card.held = {}; }
+        // After a stop, and on its way to the position in the motor, the device tells where it is.
+        if (command.stop || command.my) { card.held = {}; }
         card.send(command);
       } else {
         var mode = button.getAttribute('data-mode');
@@ -166,7 +168,7 @@
 
   Card.prototype.send = function (command) {
     var card = this;
-    Object.keys(command).forEach(function (key) { if (key !== 'stop') { card.held[key] = { value: command[key], until: Date.now() + 90000 }; } });
+    Object.keys(command).forEach(function (key) { if (key !== 'stop' && key !== 'my') { card.held[key] = { value: command[key], until: Date.now() + 90000 }; } });
     this.now = Object.assign({}, this.now, { busy: true });
     this.show(this.now);
     post('/home/devices/' + this.id, command).then(function (problem) {
