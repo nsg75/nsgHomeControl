@@ -31,14 +31,19 @@ public sealed record SystemNotice(string Name, string Text, bool Refused);
 /// <param name="Locked">The locked devices, each as "name bis 18:00".</param>
 public sealed record AutomationNotice(bool HasComfort, DateTime? PausedUntilUtc, IReadOnlyList<string> Locked);
 
+/// <summary>A scene as a button.</summary>
+public sealed record SceneButton(int Id, string Name, string Icon);
+
 public sealed record Overview(IReadOnlyList<PlaceCards> Places, IReadOnlyList<SystemNotice> Notices, bool HasPlace, bool HasSystem)
 {
     public AutomationNotice Automation { get; init; } = new(false, null, []);
+    public IReadOnlyList<SceneButton> Scenes { get; init; } = [];
 
     public IEnumerable<DeviceCard> Cards => Places.SelectMany(p => p.Rooms).SelectMany(r => r.Devices);
 
-    /// <summary>Changes when a device, a name or a room does: then the page has to be built again.</summary>
-    public string Layout => Stamp(string.Join('|', Places.SelectMany(p => p.Rooms.SelectMany(r => r.Devices.Select(d => $"{p.Name}/{r.Name}/{d.Id}/{d.Name}/{d.Kind}/{HomeJson.Write(d.Can)}")))));
+    /// <summary>Changes when a device, a name, a room or a scene does: then the page has to be built again.</summary>
+    public string Layout => Stamp(string.Join('|', Places.SelectMany(p => p.Rooms.SelectMany(r => r.Devices.Select(d => $"{p.Name}/{r.Name}/{d.Id}/{d.Name}/{d.Kind}/{HomeJson.Write(d.Can)}")))
+        .Concat(Scenes.Select(s => $"{s.Id}/{s.Name}/{s.Icon}"))));
 
     /// <summary>Changes when the weather or a notice does.</summary>
     public string Top => Stamp(string.Join('|', Places.Select(p => $"{p.Id}{p.Weather?.At.Ticks}").Concat(Notices.Select(n => n.Name + n.Text)).Append($"{Automation.PausedUntilUtc}{string.Join(',', Automation.Locked)}")));
@@ -71,6 +76,7 @@ public sealed class HomeViewer(AppDbContext db, HomeState state)
         {
             Automation = new AutomationNotice(await db.Rules.AnyAsync(r => r.Mode == RuleMode.Active && r.Level == RuleLevel.Comfort, ct), paused > DateTime.UtcNow ? paused : null,
                 [.. devices.Where(d => d.LockedUntilUtc > DateTime.UtcNow).OrderBy(d => d.Name).Select(d => $"{d.Name} bis {Ui.Moment(d.LockedUntilUtc)}")]),
+            Scenes = await db.Scenes.AsNoTracking().OrderBy(s => s.Rank).ThenBy(s => s.Id).Select(s => new SceneButton(s.Id, s.Name, s.Icon)).ToListAsync(ct),
         };
     }
 

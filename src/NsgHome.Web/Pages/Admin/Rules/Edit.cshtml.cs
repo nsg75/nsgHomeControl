@@ -17,6 +17,7 @@ public sealed class EditModel(AppDbContext db, HomeState state, PastWeather past
 
     public Rule? Rule { get; private set; }
     public IReadOnlyList<Device> Devices { get; private set; } = [];
+    public IReadOnlyList<DeviceGroup> Groups { get; private set; } = [];
 
     public IReadOnlyList<DeviceReview>? Reviews { get; private set; }
     public (DateOnly From, DateOnly To) ReviewDays { get; private set; }
@@ -130,7 +131,8 @@ public sealed class EditModel(AppDbContext db, HomeState state, PastWeather past
 
     private async Task<bool> LoadAsync(int? id, CancellationToken ct)
     {
-        Devices = await db.Devices.AsNoTracking().Include(d => d.Room).Where(d => !d.Gone).ToListAsync(ct);
+        Devices = await db.Devices.AsNoTracking().Include(d => d.Room).Include(d => d.Groups).Where(d => !d.Gone).ToListAsync(ct);
+        Groups = await db.Groups.AsNoTracking().OrderBy(g => g.Name).ToListAsync(ct);
         if (id is null) return true;
         Rule = await db.Rules.FirstOrDefaultAsync(r => r.Id == id, ct);
         return Rule is not null;

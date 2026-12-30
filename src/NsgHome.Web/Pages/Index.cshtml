@@ -30,6 +30,14 @@
     <div class="mat-alert mat-alert--warning" data-offline hidden>@Ui.Icon("alert")<div class="mat-alert__body">nsgHome antwortet nicht. Die Anzeige kann veraltet sein.</div></div>
     <div class="mat-stack" data-top-area aria-live="polite"><partial name="_Top" model="home" /></div>
 
+    @if (home.Scenes.Count > 0)
+    {
+        <section class="nsh-room" aria-labelledby="scenes">
+            <h3 class="nsh-room__name" id="scenes">Szenen</h3>
+            <div class="nsh-scenes">@foreach (var scene in home.Scenes) { <button type="button" class="mat-btn mat-btn--secondary" data-scene="@scene.Id" data-name="@scene.Name">@Ui.Icon(scene.Icon)<span>@scene.Name</span></button> }</div>
+        </section>
+    }
+
     @if (!ready && Model.IsAdmin)
     {
         <section class="mat-card" aria-labelledby="start-title">

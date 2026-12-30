@@ -11,7 +11,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Room> Rooms => Set<Room>();
     public DbSet<HomeSystem> Systems => Set<HomeSystem>();
     public DbSet<Device> Devices => Set<Device>();
+    public DbSet<DeviceGroup> Groups => Set<DeviceGroup>();
     public DbSet<Rule> Rules => Set<Rule>();
+    public DbSet<Scene> Scenes => Set<Scene>();
     public DbSet<Entry> Entries => Set<Entry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -39,6 +41,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.HasOne(d => d.Room).WithMany().HasForeignKey(d => d.RoomId).OnDelete(DeleteBehavior.SetNull);
             e.Ignore(d => d.Name).Ignore(d => d.Kind);
         });
+
+        modelBuilder.Entity<DeviceGroup>(e => e.HasMany(g => g.Devices).WithMany(d => d.Groups).UsingEntity(j => j.ToTable("GroupDevices")));
 
         modelBuilder.Entity<Entry>(e =>
         {

@@ -301,7 +301,7 @@ public class RulePageTests
         var admin = await app.SignInAsync();
         var form = RuleForm.Of(" ", RuleLevel.Comfort, RuleMode.Active, new RuleSpec { When = [new() { Kind = ConditionKind.Gust, Limit = 20, Release = 30 }], Position = 120 });
         var answer = WebUtility.HtmlDecode(await (await admin.PostAsync("/Admin/Rules/Edit", Fields(form))).Content.ReadAsStringAsync());
-        foreach (var problem in new[] { "Bitte gib einen Namen", "Böen: „Vorbei unter“ darf nicht höher sein als „ab“.", "Höhe: Bitte gib eine Zahl zwischen 0 und 100 ein.", "Bitte wähl mindestens ein Gerät aus." })
+        foreach (var problem in new[] { "Bitte gib einen Namen", "Böen: „Vorbei unter“ darf nicht höher sein als „ab“.", "Höhe: Bitte gib eine Zahl zwischen 0 und 100 ein.", "Bitte wähl mindestens ein Gerät oder eine Gruppe aus." })
             Assert.Contains(problem, answer);
         Assert.Equal(0, await app.DbAsync(db => db.Rules.CountAsync()));
     }

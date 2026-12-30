@@ -39,6 +39,7 @@ public sealed class RuleForm
     public int? Release { get; set; }
     public BackTo Back { get; set; }
     public List<DeviceKind> Kinds { get; set; } = [];
+    public List<int> Groups { get; set; } = [];
     public List<int> Devices { get; set; } = [];
     public TimeOnly? From { get; set; }
     public TimeOnly? To { get; set; }
@@ -49,7 +50,7 @@ public sealed class RuleForm
     {
         Name = name, Level = level, Mode = mode, Position = spec.Position, Slats = spec.Slats, After = spec.After, Release = spec.Release, Back = spec.Back,
         Climate = spec.IsClimate, Act = spec.Climate?.Act ?? ClimateAct.On, AcMode = spec.Climate?.Mode, Target = spec.Climate?.Target, Fan = spec.Climate?.Fan, Tell = spec.Tell,
-        Kinds = [.. spec.Kinds], Devices = [.. spec.Devices], From = spec.From, To = spec.To, Days = [.. spec.Days], Months = [.. spec.Months],
+        Kinds = [.. spec.Kinds], Groups = [.. spec.Groups], Devices = [.. spec.Devices], From = spec.From, To = spec.To, Days = [.. spec.Days], Months = [.. spec.Months],
         When = [.. RuleSpec.Conditions(spec.IsClimate).Select(kind => spec.When.FirstOrDefault(c => c.Kind == kind) is not { } c ? Fresh(kind) : new ConditionForm
         {
             Kind = kind, Use = c.Must ? ConditionUse.Must : ConditionUse.Any, Limit = (int?)c.Limit, Release = (int?)c.Release, Hours = c.Hours, AfterSunset = c.AfterSunset,
@@ -124,7 +125,7 @@ public sealed class RuleForm
 
         Range(After, 0, 240, "Dauer vor dem Start");
         Range(Release, 0, 480, "Wartezeit am Ende");
-        if (Kinds.Count == 0 && Devices.Count == 0) wrong.Add("Bitte wähl mindestens ein Gerät aus.");
+        if (Kinds.Count == 0 && Groups.Count == 0 && Devices.Count == 0) wrong.Add("Bitte wähl mindestens ein Gerät oder eine Gruppe aus.");
 
         problems = wrong;
         return new RuleSpec
@@ -144,7 +145,7 @@ public sealed class RuleForm
             Climate = !Climate ? null : Act != ClimateAct.On ? new ClimateGoal(Act) : new ClimateGoal(Act) { Mode = AcMode, Target = ClimateGoal.HasTarget(AcMode) ? Target : null, Fan = Fan },
             // A rule that neither switches nor tells would do nothing.
             Tell = !protection && (Tell || Climate && Act == ClimateAct.Nothing),
-            Kinds = [.. Kinds.Where(k => Climate ? k == DeviceKind.AirConditioner : k is DeviceKind.Blind or DeviceKind.Shutter).Distinct()], Devices = [.. Devices.Distinct()],
+            Kinds = [.. Kinds.Where(k => Climate ? k == DeviceKind.AirConditioner : k is DeviceKind.Blind or DeviceKind.Shutter).Distinct()], Groups = [.. Groups.Distinct()], Devices = [.. Devices.Distinct()],
             From = protection ? null : From, To = protection ? null : To,
             Days = protection || Days.Distinct().Count() == 7 ? [] : [.. Days.Distinct()], Months = protection || Months.Distinct().Count() == 12 ? [] : [.. Months.Where(m => m is >= 1 and <= 12).Distinct().Order()],
         };

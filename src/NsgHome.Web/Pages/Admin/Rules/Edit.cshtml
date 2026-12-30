@@ -21,8 +21,10 @@
         (ClimateAct.Off, "Ausschalten", "Bis jemand sie wieder einschaltet."),
         (ClimateAct.Nothing, "Nur Nachricht", "Schaltet nichts."),
     };
-    var kinds = input.Climate ? new[] { (DeviceKind.AirConditioner, "Alle Klimaanlagen") } : [(DeviceKind.Blind, "Alle Außenjalousien"), (DeviceKind.Shutter, "Alle Rollläden")];
+    var kinds = input.Climate ? new[] { DeviceKind.AirConditioner } : [DeviceKind.Blind, DeviceKind.Shutter];
     var fitting = Model.Devices.Where(d => HomeJson.Read<DeviceFeatures>(d.Features) is { } can && (input.Climate ? can.Power : !can.Power && (can.UpDown || can.Position))).OrderBy(d => d.Name).ToList();
+    // Also an empty group a rule already names: it may be filled later.
+    var groups = Model.Groups.Where(g => input.Groups.Contains(g.Id) || fitting.Any(d => d.Groups.Any(o => o.Id == g.Id))).ToList();
     var modesOfAll = Model.Devices.SelectMany(d => HomeJson.Read<DeviceFeatures>(d.Features).Modes).Distinct().Order().ToList();
     if (modesOfAll.Count == 0) { modesOfAll = [.. Enum.GetValues<AcMode>()]; }
     static string Clock(TimeOnly? time) => time?.ToString("HH:mm") ?? "";
@@ -130,9 +132,13 @@
                 <fieldset class="mat-field mat-fieldset">
                     <legend class="mat-legend">Geräte</legend>
                     <div class="mat-checks">
-                        @foreach (var (kind, name) in kinds)
+                        @foreach (var kind in kinds)
                         {
-                            <label class="mat-check"><input type="checkbox" name="Input.Kinds" value="@kind" checked="@input.Kinds.Contains(kind)" /><span>@name</span></label>
+                            <label class="mat-check"><input type="checkbox" name="Input.Kinds" value="@kind" checked="@input.Kinds.Contains(kind)" /><span>@Words.All(kind)</span></label>
+                        }
+                        @foreach (var group in groups)
+                        {
+                            <label class="mat-check"><input type="checkbox" name="Input.Groups" value="@group.Id" checked="@input.Groups.Contains(group.Id)" /><span>@group.Name <span class="mat-muted">Gruppe</span></span></label>
                         }
                         @foreach (var device in fitting)
                         {
@@ -159,7 +165,7 @@
                         <div class="mat-field nsh-only-target"><label class="mat-label" for="target">Zieltemperatur (°C)</label><input class="mat-input" type="number" id="target" name="Input.Target" value="@input.Target" min="10" max="32" step="1" /></div>
                         <div class="mat-field">
                             <label class="mat-label" for="fan">Lüfter</label>
-                            <select class="mat-select" id="fan" name="Input.Fan"><option value="">Wie eingestellt</option>@foreach (var fan in Enum.GetValues<FanLevel>()) { <option value="@fan" selected="@(input.Fan == fan)">@Words.Of(fan)</option> }</select>
+                            <select class="mat-select" id="fan" name="Input.Fan"><option value="">Wie bisher</option>@foreach (var fan in Enum.GetValues<FanLevel>()) { <option value="@fan" selected="@(input.Fan == fan)">@Words.Of(fan)</option> }</select>
                         </div>
                     </div>
                 }

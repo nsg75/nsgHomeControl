@@ -68,6 +68,29 @@ public sealed class Rule
     public HomeRule Read() => new(Id, Name, Level, Mode, HomeJson.Read<RuleSpec>(Spec));
 }
 
+/// <summary>Devices of any system that belong together: rules and scenes name them like one device.</summary>
+public sealed class DeviceGroup
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public List<Device> Devices { get; set; } = [];
+}
+
+/// <summary>Several devices with one press. What it does in detail is in <see cref="Spec"/>.</summary>
+public sealed class Scene
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Icon { get; set; } = "play";
+    /// <summary>The place among the buttons of the overview: the lowest number comes first.</summary>
+    public int Rank { get; set; }
+    /// <summary>The <see cref="SceneSpec"/> as JSON.</summary>
+    public string Spec { get; set; } = "{}";
+    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+
+    public HomeScene Read() => new(Id, Name, Icon, HomeJson.Read<SceneSpec>(Spec));
+}
+
 /// <summary>A place: where the devices are and which weather counts for them.</summary>
 public sealed class Place
 {
@@ -117,6 +140,7 @@ public sealed class Device
     public DeviceKind? OwnKind { get; set; }
     public int? RoomId { get; set; }
     public Room? Room { get; set; }
+    public List<DeviceGroup> Groups { get; set; } = [];
     /// <summary>Not shown in the overview.</summary>
     public bool Hidden { get; set; }
     /// <summary>The system does not list it any more.</summary>
@@ -150,6 +174,8 @@ public enum EntrySource
     System = 2,
     /// <summary>A rule.</summary>
     Rule = 3,
+    /// <summary>A scene somebody started.</summary>
+    Scene = 4,
 }
 
 public enum EntryOutcome
@@ -183,7 +209,7 @@ public sealed class Entry
     public EntrySource Source { get; set; }
     /// <summary>Who it was, for administrators only.</summary>
     public string? Person { get; set; }
-    /// <summary>The name of the rule at that time, and why it acted.</summary>
+    /// <summary>The name of the rule or scene at that time, and why the rule acted.</summary>
     public string? Rule { get; set; }
     public string? Reason { get; set; }
     public string Text { get; set; } = string.Empty;

@@ -88,7 +88,7 @@ public sealed class SystemHost(IReadOnlyList<ConnectorType> types, IServiceScope
             if (command.Problem(HomeJson.Read<DeviceFeatures>(device.Features)) is { } problem) return $"{device.Name}: {problem}";
         }
 
-        if (origin.Source == EntrySource.App) foreach (var device in devices) state.Hand(device.Id);
+        if (origin.Source is EntrySource.App or EntrySource.Scene) foreach (var device in devices) state.Hand(device.Id);
 
         var problems = await Task.WhenAll(devices.GroupBy(d => d.SystemId).Select(group =>
         {

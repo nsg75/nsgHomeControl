@@ -249,6 +249,18 @@
     });
   }
 
+  // A scene says at once that it is on its way; how far the devices are, their cards tell.
+  root.querySelectorAll('[data-scene]').forEach(function (button) {
+    var name = '„' + button.getAttribute('data-name') + '“';
+    button.addEventListener('click', function () {
+      button.disabled = true;
+      post('/home/scenes/' + button.getAttribute('data-scene')).then(function (problem) {
+        MatUi.toast(problem ? name + ': ' + problem : name + ' ist gestartet.', { tone: problem ? 'danger' : 'success' });
+        button.disabled = false;
+      }).then(soon);
+    });
+  });
+
   // Pausing the rules: from the menu above, going on from the notice.
   document.addEventListener('click', function (e) {
     var button = e.target.closest('[data-automation]');

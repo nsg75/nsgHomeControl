@@ -22,7 +22,7 @@
                 <li class="nsh-rule">
                     <a class="mat-listgroup__item" href="/Admin/Rules/Edit/@rule.Id">
                         @Ui.Icon(rule.Level == RuleLevel.Protection ? "shield" : rule.Spec.IsClimate ? "ac" : rule.Spec.IsNight ? "moon" : "sun")
-                        <span class="mat-listgroup__text"><strong>@rule.Name</strong><small>@RuleWords.Summary(rule.Spec)</small><small>@RuleWords.Targets(rule.Spec, Model.Devices)</small></span>
+                        <span class="mat-listgroup__text"><strong>@rule.Name</strong><small>@RuleWords.Summary(rule.Spec)</small><small>@RuleWords.Targets(rule.Spec, Model.Devices, Model.Groups)</small></span>
                         <span class="mat-pill @(rule.Mode switch { RuleMode.Active => "mat-pill--ok", RuleMode.Observe => "mat-pill--accent", _ => "" })">@RuleWords.Of(rule.Mode)</span>
                     </a>
                     @if (comfort.IndexOf(rule) > 0)

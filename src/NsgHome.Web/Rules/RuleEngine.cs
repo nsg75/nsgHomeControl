@@ -38,6 +38,8 @@ public sealed record RuleDevice(int Id, string Name, DeviceKind Kind, DeviceFeat
     public bool NeverDown { get; init; }
     public DateTimeOffset? LockedUntil { get; init; }
     public Sky? Sky { get; init; }
+    /// <summary>The groups it belongs to.</summary>
+    public IReadOnlyList<int> Groups { get; init; } = [];
 
     /// <summary>How warm it is in its room.</summary>
     public int? Indoor { get; init; }
@@ -418,7 +420,7 @@ public static class RuleEngine
     }
 
     /// <summary>The goal as far as the device can do it; null when it cannot at all.</summary>
-    private static Goal? Fit(Goal? goal, DeviceFeatures can)
+    public static Goal? Fit(Goal? goal, DeviceFeatures can)
     {
         if (goal is null or { On: false }) return goal;
         if (goal.On == true)

@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Antiforgery;
-using Microsoft.EntityFrameworkCore;
 using NsgHome.Connectors;
 using NsgHome.Web.Data;
 using NsgHome.Web.Home;
@@ -76,17 +75,9 @@ public static class HomeEndpoints
             return Results.NoContent();
         });
 
-        commands.MapPost("/blinds/up", async (HttpContext http, AppDbContext db, SystemHost systems, CancellationToken ct) =>
-        {
-            // Also the hidden ones: this is what one presses when the wind comes up.
-            var blinds = (await db.Devices.AsNoTracking().Where(d => !d.Gone).ToListAsync(ct)).Where(d => d.Kind == DeviceKind.Blind).ToList();
-            if (blinds.Count == 0) return Refused("Es gibt keine Jalousien.");
-            // Somebody may be standing on a ladder in front of a locked one.
-            var free = blinds.Where(d => !(d.LockedUntilUtc > DateTime.UtcNow)).ToList();
-            if (free.Count == 0) return Refused("Alle Jalousien sind gesperrt.");
-            var problem = await systems.SendAsync([.. free.Select(d => d.Id)], new DeviceCommand { Position = 0 }, Origin.Of(Person(http.User)), ct);
-            return Answer(problem ?? (free.Count < blinds.Count ? $"Gesperrt und nicht gefahren: {Words.List(blinds.Except(free).Select(d => d.Name))}." : null));
-        });
+        commands.MapPost("/blinds/up", async (HttpContext http, Operator op, CancellationToken ct) => Answer(await op.BlindsUpAsync(Person(http.User), ct)));
+
+        commands.MapPost("/scenes/{id:int}", async (int id, HttpContext http, Operator op, CancellationToken ct) => Answer(await op.SceneAsync(id, Person(http.User), ct)));
     }
 
     private static string? Person(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.Name);

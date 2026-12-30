@@ -50,6 +50,9 @@ public sealed class HomeState
     public WeatherReport? Weather(int placeId) => _weather.GetValueOrDefault(placeId);
     public DeviceRules? Rules(int deviceId) => _rules.GetValueOrDefault(deviceId);
 
+    /// <summary>How many devices protection holds up right now.</summary>
+    public int Protected => _rules.Values.Count(r => r is { Protected: not null, Locked: false });
+
     public void Set(IReadOnlyDictionary<int, DeviceRules> rules) => _rules = rules;
 
     /// <summary>Something the rules may care about is different now.</summary>

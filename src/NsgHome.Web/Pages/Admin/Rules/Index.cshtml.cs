@@ -12,12 +12,14 @@ public sealed class IndexModel(AppDbContext db, HomeState state) : PageModel
 {
     public IReadOnlyList<HomeRule> Rules { get; private set; } = [];
     public IReadOnlyList<Device> Devices { get; private set; } = [];
+    public IReadOnlyList<DeviceGroup> Groups { get; private set; } = [];
     public IReadOnlyList<string> Gaps { get; private set; } = [];
 
     public async Task OnGetAsync(CancellationToken ct)
     {
         Rules = [.. (await db.Rules.AsNoTracking().OrderBy(r => r.Level).ThenBy(r => r.Rank).ThenBy(r => r.Id).ToListAsync(ct)).Select(r => r.Read())];
-        Devices = await db.Devices.AsNoTracking().Where(d => !d.Gone).ToListAsync(ct);
+        Devices = await db.Devices.AsNoTracking().Include(d => d.Groups).Where(d => !d.Gone).ToListAsync(ct);
+        Groups = await db.Groups.AsNoTracking().OrderBy(g => g.Name).ToListAsync(ct);
         Gaps = RuleWords.Gaps(Rules, Devices, await db.Places.CountAsync(ct));
     }
 

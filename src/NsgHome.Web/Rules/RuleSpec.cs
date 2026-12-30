@@ -102,8 +102,9 @@ public sealed record RuleSpec
     public int Release { get; init; }
     public BackTo Back { get; init; }
 
-    /// <summary>All devices of these kinds, also those that are added later, and single ones.</summary>
+    /// <summary>All devices of these kinds, also those that are added later, those of these groups, and single ones.</summary>
     public IReadOnlyList<DeviceKind> Kinds { get; init; } = [];
+    public IReadOnlyList<int> Groups { get; init; } = [];
     public IReadOnlyList<int> Devices { get; init; } = [];
 
     /// <summary>Only at these times (comfort rules); nothing named: always.</summary>
@@ -126,8 +127,8 @@ public sealed record RuleSpec
     };
 
     /// <summary>Whether it is for this device: blinds and shutters on one side, air conditioners on the other.</summary>
-    public bool Covers(int id, DeviceKind kind, DeviceFeatures can)
-        => (IsClimate ? can.Power : !can.Power && (can.UpDown || can.Position)) && (Kinds.Contains(kind) || Devices.Contains(id));
+    public bool Covers(int id, DeviceKind kind, DeviceFeatures can, IEnumerable<int> groups)
+        => (IsClimate ? can.Power : !can.Power && (can.UpDown || can.Position)) && (Kinds.Contains(kind) || Devices.Contains(id) || groups.Any(Groups.Contains));
 
     /// <summary>The conditions that make sense, in the order of the form.</summary>
     public static IReadOnlyList<ConditionKind> Conditions(bool climate) => climate
@@ -158,7 +159,7 @@ public sealed record RuleSpec
 /// <summary>A rule as the engine reads it; the order of the list is their rank.</summary>
 public sealed record HomeRule(int Id, string Name, RuleLevel Level, RuleMode Mode, RuleSpec Spec)
 {
-    public bool Covers(RuleDevice device) => Spec.Covers(device.Id, device.Kind, device.Can);
+    public bool Covers(RuleDevice device) => Spec.Covers(device.Id, device.Kind, device.Can, device.Groups);
 }
 
 /// <summary>The templates; their numbers are starting values, all of them can be changed.</summary>

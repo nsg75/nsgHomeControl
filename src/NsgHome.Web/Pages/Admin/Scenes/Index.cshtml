@@ -1,0 +1,41 @@
+@page
+@model NsgHome.Web.Pages.Admin.Scenes.IndexModel
+@{
+    ViewData["Title"] = "Szenen";
+    ViewData["Sub"] = "Mehrere Geräte auf einen Klick. Die Knöpfe dafür stehen in der Übersicht, für alle im Haushalt.";
+    ViewData["Crumbs"] = new List<(string, string?)> { ("Szenen", null) };
+}
+
+<div class="mat-stack">
+    <partial name="_Messages" />
+    @if (Model.Scenes.Count > 0)
+    {
+        <ul class="mat-listgroup" aria-label="Szenen">
+            @foreach (var (scene, i) in Model.Scenes.Select((s, i) => (s, i)))
+            {
+                var steps = Model.Steps(scene).ToList();
+                <li class="nsh-rule">
+                    <a class="mat-listgroup__item" href="/Admin/Scenes/Edit/@scene.Id">
+                        @Ui.Icon(scene.Icon)
+                        <span class="mat-listgroup__text"><strong>@scene.Name</strong>@foreach (var step in steps) { <small>@step</small> }@if (steps.Count == 0) { <small>Tut gerade nichts: Ihre Geräte oder Gruppen gibt es nicht mehr.</small> }</span>
+                        @Ui.Icon("chevron-right")
+                    </a>
+                    @if (i > 0)
+                    {
+                        <form method="post" asp-page-handler="Up" class="nsh-inline"><input type="hidden" name="id" value="@scene.Id" /><button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon" aria-label="@scene.Name vorziehen" data-tip="Vorziehen">@Ui.Icon("arrow-up")</button></form>
+                    }
+                </li>
+            }
+        </ul>
+    }
+
+    <section class="mat-stack" aria-labelledby="templates">
+        <h2 class="nsh-room__name" id="templates">Neue Szene</h2>
+        <ul class="mat-listgroup">
+            @foreach (var template in SceneTemplates.All)
+            {
+                <li><a class="mat-listgroup__item" href="/Admin/Scenes/Edit?template=@template.Id">@Ui.Icon(template.Icon)<span class="mat-listgroup__text"><strong>@template.Name</strong><small>@template.Description</small></span>@Ui.Icon("chevron-right")</a></li>
+            }
+        </ul>
+    </section>
+</div>

@@ -10,11 +10,22 @@ Jalousien, Rollläden und Klimaanlage an einer Stelle bedienen. Eine App für Ma
 - **Toshiba-Klimaanlagen**: ein und aus, Betriebsart, Zieltemperatur, Lüfter, Luftrichtung, Raum- und Außentemperatur.
 - **Demo-System** zum Ausprobieren, ohne dass sich zu Hause etwas bewegt.
 - **Alle Jalousien hoch** mit einem Knopf, zum Beispiel vor einem Sturm. Er fährt auch ausgeblendete Jalousien, aber keine Rollläden.
+- **Szenen**: mehrere Geräte auf einen Klick, zum Beispiel „Filmabend“. Mehr dazu unten.
 - **Regeln**: Windschutz, Sonne und Hitze, Nacht, Klimaanlage oder eigene. Mehr dazu unten.
 - **Verlauf**: was wann warum passiert ist und ob es bestätigt wurde, auch Bedienung am Wandschalter. Einträge werden nach 90 Tagen gelöscht (einstellbar).
 - **Zwei Rollen**: Administratoren richten ein, Benutzer bedienen und sehen den Verlauf ohne Namen.
+- **In MatOS**: Kacheln für Jalousien, Böen, aktiven Schutz und Raumtemperatur, dazu „Alle Jalousien hoch“ und die Pause der Automatik, ohne
+  nsgHome zu öffnen.
 
-Noch nicht: Gruppen und Szenen.
+## Gruppen und Szenen
+
+- Eine **Gruppe** fasst Geräte zusammen, auch aus verschiedenen Systemen, zum Beispiel „Ostseite“ (unter „Geräte“). Regeln und Szenen wählen
+  sie wie ein einzelnes Gerät. Ändert sich die Gruppe, gilt das überall sofort.
+- Eine **Szene** steht als Knopf in der Übersicht. Administratoren richten sie ein, starten darf sie jeder im Haushalt.
+- In einer Szene gilt die genauere Angabe: ein einzelnes Gerät vor seiner Gruppe, eine Gruppe vor „Alle Außenjalousien“.
+- Eine Szene zählt wie Bedienung von Hand, die Komfortregeln pausieren danach. Gesperrte Geräte bleiben stehen, und bei aktivem Windschutz fährt
+  nichts herunter. Der Rest der Szene läuft trotzdem, und die Übersicht sagt, was nicht ging. Nachgeholt wird es nicht.
+- Der **Aussperrschutz** eines Geräts gilt nur für Regeln. Eine Szene fährt es auch herunter.
 
 ## Regeln
 
@@ -24,7 +35,7 @@ Jede Regel verlangt einen Zustand, und die höchste Stufe gewinnt:
 |---|---|
 | 1. Gesperrt | nichts bewegt sich, auch nicht bei Wind; endet von selbst (am Gerät einzustellen) |
 | 2. Schutz | fährt ganz hoch und geht vor Bedienung von Hand |
-| 3. Hand | nach Bedienung in der App oder am Wandschalter pausieren die Komfortregeln 4 Stunden (einstellbar) |
+| 3. Hand | nach Bedienung in der App, durch eine Szene oder am Wandschalter pausieren die Komfortregeln 4 Stunden (einstellbar) |
 | 4. Komfort | Sonne, Hitze, Nacht, Klimaanlage |
 | 5. Grundzustand | Jalousien oben, Rollläden oben oder wie vor der Regel, Klimaanlage aus oder wie vor der Regel |
 
@@ -83,7 +94,7 @@ eine Kopie des ganzen Ordners.
 | Ordner | Inhalt |
 |---|---|
 | `src/NsgHome.Connectors` | die Systeme (TaHoma, Toshiba, Demo) in gemeinsamen Begriffen, dazu die Wetterdienste; kennt die App nicht |
-| `src/NsgHome.Web` | die App: `Home/` hält die Verbindungen und den Zustand, `Rules/` die Regeln (`RuleEngine` rechnet, `RuleHost` führt aus), `Pages/` die Seiten, `Platform/` die Beschreibung für MatOS |
+| `src/NsgHome.Web` | die App: `Home/` hält die Verbindungen, den Zustand und die Szenen, `Rules/` die Regeln (`RuleEngine` rechnet, `RuleHost` führt aus), `Pages/` die Seiten, `Platform/` die Beschreibung für MatOS |
 | `tools/NsgHome.Probe` | das Testprogramm der Vorprüfung |
 | `tests/NsgHome.Tests` | Tests mit nachgebauten Hersteller-Clouds, ohne Internet |
 

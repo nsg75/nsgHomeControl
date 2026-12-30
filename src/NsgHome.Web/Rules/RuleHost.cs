@@ -261,7 +261,7 @@ public sealed class RuleHost(IServiceScopeFactory scopes, HomeState state, Syste
 
     private static async Task<House> LoadAsync(AppDbContext db, CancellationToken ct) => new(
         [.. (await db.Rules.AsNoTracking().OrderBy(r => r.Rank).ThenBy(r => r.Id).ToListAsync(ct)).Select(r => r.Read())],
-        [.. (await db.Devices.AsNoTracking().Include(d => d.Room).Where(d => !d.Gone).ToListAsync(ct)).OrderBy(d => d.Name, StringComparer.Create(Infrastructure.Ui.De, true))],
+        [.. (await db.Devices.AsNoTracking().Include(d => d.Room).Include(d => d.Groups).Where(d => !d.Gone).ToListAsync(ct)).OrderBy(d => d.Name, StringComparer.Create(Infrastructure.Ui.De, true))],
         await db.Places.AsNoTracking().ToListAsync(ct),
         await db.Systems.AsNoTracking().ToListAsync(ct),
         await db.Settings.AsNoTracking().FirstOrDefaultAsync(s => s.Id == 1, ct) ?? new HomeSettings());
@@ -291,7 +291,7 @@ public sealed class RuleHost(IServiceScopeFactory scopes, HomeState state, Syste
     /// <summary>What was entered about a device, for the running rules and for the look back.</summary>
     public static RuleDevice DeviceOf(Device device, DeviceFeatures can, DeviceState now, Sky? sky) => new(device.Id, device.Name, device.Kind, can, now)
     {
-        Facing = device.Facing, WindLimit = device.WindLimit, NeverDown = device.NeverDown, Sky = sky,
+        Facing = device.Facing, WindLimit = device.WindLimit, NeverDown = device.NeverDown, Sky = sky, Groups = [.. device.Groups.Select(g => g.Id)],
         LockedUntil = device.LockedUntilUtc is { } until ? new DateTimeOffset(DateTime.SpecifyKind(until, DateTimeKind.Utc)) : null,
     };
 

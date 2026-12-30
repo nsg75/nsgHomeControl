@@ -37,5 +37,20 @@
                 </tbody>
             </table>
         </div>
+
+        <section class="mat-stack" aria-labelledby="groups">
+            <h2 class="nsh-room__name" id="groups">Gruppen</h2>
+            @if (Model.Groups.Count > 0)
+            {
+                <ul class="mat-listgroup">
+                    @foreach (var group in Model.Groups)
+                    {
+                        <li><a class="mat-listgroup__item" href="/Admin/Devices/Group/@group.Id">@Ui.Icon("layers")<span class="mat-listgroup__text"><strong>@group.Name</strong><small>@(group.Devices.Count == 0 ? "Noch keine Geräte" : string.Join(", ", group.Devices.Select(d => d.Name).Order()))</small></span>@Ui.Icon("chevron-right")</a></li>
+                    }
+                </ul>
+            }
+            else { <p class="mat-muted mat-m-0">Eine Gruppe fasst Geräte zusammen, zum Beispiel „Ostseite“. Regeln und Szenen wählen sie dann wie ein einzelnes Gerät.</p> }
+            <div class="nsh-foot"><a class="mat-btn mat-btn--secondary" href="/Admin/Devices/Group">@Ui.Icon("plus")<span>Gruppe hinzufügen</span></a></div>
+        </section>
     }
 </div>

@@ -39,7 +39,8 @@ public static class RuleWords
         return $"{(must.Count == 0 ? "Ohne Bedingung" : string.Join(" und ", must))} → {string.Join(", ", then)}";
     }
 
-    private static string Then(Goal goal) => goal.On switch
+    /// <summary>What a goal does, as something to do: "ganz herunter, Lamellen 50 %", "auf 24 °C kühlen".</summary>
+    public static string Then(Goal goal) => goal.On switch
     {
         true => Words.Doing(goal), false => "ausschalten",
         _ => goal.Position switch { 0 => "ganz hoch", 100 => "ganz herunter", var p => $"auf {p} %" } + (goal.Slats is { } slats && goal.Position > 0 ? $", Lamellen {slats} %" : ""),
@@ -59,9 +60,10 @@ public static class RuleWords
         _ => "Nacht",
     };
 
-    public static string Targets(RuleSpec spec, IReadOnlyList<Device> devices)
+    public static string Targets(RuleSpec spec, IReadOnlyList<Device> devices, IReadOnlyList<DeviceGroup> groups)
     {
-        var parts = spec.Kinds.Select(k => k == DeviceKind.Blind ? "Alle Außenjalousien" : k == DeviceKind.Shutter ? "Alle Rollläden" : "Alle Klimaanlagen").ToList();
+        var parts = spec.Kinds.Select(Words.All).ToList();
+        parts.AddRange(groups.Where(g => spec.Groups.Contains(g.Id)).Select(g => g.Name));
         parts.AddRange(devices.Where(d => spec.Devices.Contains(d.Id) && !spec.Kinds.Contains(d.Kind)).Select(d => d.Name));
         return parts.Count == 0 ? "Kein Gerät" : string.Join(", ", parts);
     }
@@ -71,7 +73,7 @@ public static class RuleWords
     {
         var gaps = new List<string>();
         var used = rules.Where(r => r.Mode != RuleMode.Off).ToList();
-        var all = devices.Where(d => !d.Gone).Select(d => (Device: d, Can: HomeJson.Read<DeviceFeatures>(d.Features))).Select(d => (d.Device, d.Can, Rules: used.Where(r => r.Spec.Covers(d.Device.Id, d.Device.Kind, d.Can)).ToList())).ToList();
+        var all = devices.Where(d => !d.Gone).Select(d => (Device: d, Can: HomeJson.Read<DeviceFeatures>(d.Features))).Select(d => (d.Device, d.Can, Rules: used.Where(r => r.Spec.Covers(d.Device.Id, d.Device.Kind, d.Can, d.Device.Groups.Select(g => g.Id))).ToList())).ToList();
         var seen = all.Where(d => d.Rules.Count > 0).ToList();
         void Add(IEnumerable<Device> found, Func<string, string> sentence) { if (Names(found) is { Length: > 0 } names) gaps.Add(sentence(names)); }
 

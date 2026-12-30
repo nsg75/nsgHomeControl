@@ -37,17 +37,24 @@ public class StateTests
             await using (var db = new AppDbContext(options))
             {
                 await db.Database.EnsureCreatedAsync();
-                await db.Database.ExecuteSqlRawAsync("DROP TABLE \"Entries\";");
+                // As it was before groups and scenes.
+                await db.Database.ExecuteSqlRawAsync("DROP TABLE \"GroupDevices\"; DROP TABLE \"Groups\"; DROP TABLE \"Scenes\"; DROP TABLE \"Entries\";");
                 db.Users.Add(new User { UserName = "admin", DisplayName = "Admin" });
+                db.Devices.Add(new Device { Key = "k1", VendorName = "Tür", System = new HomeSystem { Type = "fake", Name = "Test" } });
                 await db.SaveChangesAsync();
             }
 
             await using (var db = new AppDbContext(options))
             {
-                Assert.Equal(["Entries"], await SchemaUpgrader.UpgradeAsync(db));
+                Assert.Equal(["Entries", "GroupDevices", "Groups", "Scenes"], (await SchemaUpgrader.UpgradeAsync(db)).Order());
                 db.Entries.Add(new Entry { Subject = "Test" });
+                db.Scenes.Add(new Scene { Name = "Hell" });
+                db.Groups.Add(new DeviceGroup { Name = "Ostseite", Devices = await db.Devices.ToListAsync() });
                 await db.SaveChangesAsync();
                 Assert.Equal(1, await db.Users.CountAsync());
+                // The end of a device takes it out of its groups, nothing more.
+                await db.Devices.ExecuteDeleteAsync();
+                Assert.Empty((await db.Groups.AsNoTracking().Include(g => g.Devices).SingleAsync()).Devices);
                 Assert.Empty(await SchemaUpgrader.UpgradeAsync(db));
             }
         }

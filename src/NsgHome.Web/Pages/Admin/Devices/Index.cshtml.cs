@@ -11,6 +11,7 @@ namespace NsgHome.Web.Pages.Admin.Devices;
 public sealed class IndexModel(AppDbContext db, HomeState state) : PageModel
 {
     public List<Device> Devices { get; private set; } = [];
+    public List<DeviceGroup> Groups { get; private set; } = [];
 
     public string Status(Device device)
     {
@@ -21,9 +22,10 @@ public sealed class IndexModel(AppDbContext db, HomeState state) : PageModel
         return live?.Available == true ? text : "Nicht erreichbar";
     }
 
-    public async Task OnGetAsync(CancellationToken ct) => Devices =
-    [
-        .. (await db.Devices.AsNoTracking().Include(d => d.System).Include(d => d.Room).ThenInclude(r => r!.Place).ToListAsync(ct))
-            .OrderBy(d => d.Gone).ThenBy(d => d.Name, StringComparer.Create(Ui.De, true)),
-    ];
+    public async Task OnGetAsync(CancellationToken ct)
+    {
+        var order = StringComparer.Create(Ui.De, true);
+        Devices = [.. (await db.Devices.AsNoTracking().Include(d => d.System).Include(d => d.Room).ThenInclude(r => r!.Place).ToListAsync(ct)).OrderBy(d => d.Gone).ThenBy(d => d.Name, order)];
+        Groups = [.. (await db.Groups.AsNoTracking().Include(g => g.Devices).ToListAsync(ct)).OrderBy(g => g.Name, order)];
+    }
 }

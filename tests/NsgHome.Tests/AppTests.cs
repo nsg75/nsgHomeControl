@@ -11,7 +11,7 @@ namespace NsgHome.Tests;
 
 public class AccessTests
 {
-    private static readonly string[] AdminPages = ["/Admin/Devices", "/Admin/Systems", "/Admin/Systems/Edit?type=fake", "/Admin/Places", "/Admin/Places/Edit", "/Admin/Rules", "/Admin/Rules/Edit", "/Admin/Rules/Edit?template=wind", "/Admin/Settings", "/Admin/Users", "/Admin/Connections"];
+    private static readonly string[] AdminPages = ["/Admin/Devices", "/Admin/Systems", "/Admin/Systems/Edit?type=fake", "/Admin/Places", "/Admin/Places/Edit", "/Admin/Rules", "/Admin/Rules/Edit", "/Admin/Rules/Edit?template=wind", "/Admin/Scenes", "/Admin/Scenes/Edit", "/Admin/Devices/Group", "/Admin/Settings", "/Admin/Users", "/Admin/Connections"];
 
     [Fact]
     public async Task Nobody_gets_in_without_signing_in()

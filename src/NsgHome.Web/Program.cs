@@ -26,6 +26,7 @@ builder.Services.AddSingleton(paths);
 builder.Services.AddSingleton<IconSprite>();
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<HomeViewer>();
+builder.Services.AddScoped<Operator>();
 builder.Services.AddSingleton<HomeState>();
 builder.Services.AddSingleton<Journal>();
 builder.Services.AddSingleton<SystemStore>();

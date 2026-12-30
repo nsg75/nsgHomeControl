@@ -11,6 +11,11 @@ public static class Words
         DeviceKind.Blind => "Außenjalousie", DeviceKind.Shutter => "Rollladen", DeviceKind.AirConditioner => "Klimaanlage", _ => "Sonstiges",
     };
 
+    public static string All(DeviceKind kind) => kind switch
+    {
+        DeviceKind.Blind => "Alle Außenjalousien", DeviceKind.Shutter => "Alle Rollläden", DeviceKind.AirConditioner => "Alle Klimaanlagen", _ => "Alles Sonstige",
+    };
+
     public static string Icon(DeviceKind kind) => kind switch
     {
         DeviceKind.Blind => "blind", DeviceKind.Shutter => "shutter", DeviceKind.AirConditioner => "ac", _ => "sliders",
@@ -40,7 +45,7 @@ public static class Words
 
     public static string Of(EntrySource source) => source switch
     {
-        EntrySource.App => "In nsgHome", EntrySource.Outside => "Wandschalter oder Hersteller-App", EntrySource.Rule => "Regel", _ => "nsgHome selbst",
+        EntrySource.App => "In nsgHome", EntrySource.Outside => "Wandschalter oder Hersteller-App", EntrySource.Rule => "Regel", EntrySource.Scene => "Szene", _ => "nsgHome selbst",
     };
 
     /// <summary>What a device can do, for the administrator.</summary>

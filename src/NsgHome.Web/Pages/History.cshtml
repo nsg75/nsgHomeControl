@@ -54,7 +54,7 @@
                             <td data-label="Zeit" class="mat-text-nowrap">@Ui.Moment(entry.AtUtc)</td>
                             <td data-label="Gerät" class="mat-table__primary">@entry.Subject</td>
                             <td data-label="Was"><div>@entry.Text@if (entry.Detail is { } detail) { <div class="mat-muted mat-small">@detail</div> }</div></td>
-                            <td data-label="Auslöser"><div>@Words.Of(entry.Source)@if (entry.Person is { } person) { <text> (@person)</text> }@if (entry.Rule is { } rule) { <text> „@rule“</text> }@if (entry.Reason is { } reason) { <div class="mat-muted mat-small">@reason</div> }</div></td>
+                            <td data-label="Auslöser"><div>@Words.Of(entry.Source)@if (entry.Rule is { } rule) { <text> „@rule“</text> }@if (entry.Person is { } person) { <text> (@person)</text> }@if (entry.Reason is { } reason) { <div class="mat-muted mat-small">@reason</div> }</div></td>
                             <td data-label="Ergebnis">@(entry.Outcome == EntryOutcome.Note ? "–" : Ui.Outcome(entry.Outcome))</td>
                         </tr>
                     }
