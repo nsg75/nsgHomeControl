@@ -1,4 +1,4 @@
-# nsgHome
+# nsgHomeControl
 
 Jalousien, Rollläden und Klimaanlage an einer Stelle bedienen. Eine App für MatOS: sieht aus und verhält sich wie die Mat-Apps
 (MatUi, MatPlatform), Anmeldung über MatIdentity.
@@ -15,7 +15,7 @@ Jalousien, Rollläden und Klimaanlage an einer Stelle bedienen. Eine App für Ma
 - **Verlauf**: was wann warum passiert ist und ob es bestätigt wurde, auch Bedienung am Wandschalter. Einträge werden nach 90 Tagen gelöscht (einstellbar).
 - **Zwei Rollen**: Administratoren richten ein, Benutzer bedienen und sehen den Verlauf ohne Namen.
 - **In MatOS**: Kacheln für Jalousien, Böen, aktiven Schutz und Raumtemperatur, dazu „Alle Jalousien hoch“ und die Pause der Automatik, ohne
-  nsgHome zu öffnen.
+  nsgHomeControl zu öffnen.
 
 ## Gruppen und Szenen
 
@@ -59,23 +59,23 @@ Jede Regel verlangt einen Zustand, und die höchste Stufe gewinnt:
   und Rollläden im selben Raum können sie verwenden.
 - Einen Rückblick gibt es für die Klimaanlage nicht, weil frühere Raumtemperaturen fehlen. Lass die Regel stattdessen einige Tage beobachten.
 
-**Grenze:** Ohne Windsensor kennt nsgHome nur Messwerte der nächsten Station, Vorhersage und Warnungen. Eine plötzliche Böe an deiner Fassade
+**Grenze:** Ohne Windsensor kennt nsgHomeControl nur Messwerte der nächsten Station, Vorhersage und Warnungen. Eine plötzliche Böe an deiner Fassade
 erkennt es nicht, und ohne Internet kann es nichts bewegen.
 
 ## Einstellungen
 
 | Variable | Bedeutung |
 |---|---|
-| `NSGHOME_DATA_DIR` | Datenordner (im Container `/data`): Datenbank, verschlüsselte Zugangsdaten, Schlüssel |
-| `NSGHOME_ADMIN_PASSWORD` | Passwort des lokalen Administrators `admin` (MatOS erzeugt es); ohne: kein lokaler Zugang außer in der Entwicklung (`admin`/`admin`) |
+| `NSGHOMECONTROL_DATA_DIR` | Datenordner (im Container `/data`): Datenbank, verschlüsselte Zugangsdaten, Schlüssel |
+| `NSGHOMECONTROL_ADMIN_PASSWORD` | Passwort des lokalen Administrators `admin` (MatOS erzeugt es); ohne: kein lokaler Zugang außer in der Entwicklung (`admin`/`admin`) |
 | `MAT_API_KEY` | Schlüssel für `/api/*` (MatOS setzt ihn) |
 | `MATIDENTITY_AUTHORITY` | Adresse von MatIdentity: Anmeldung über MatIdentity |
-| `MATIDENTITY_CLIENT_ID` | Client in MatIdentity (Standard: `nsghome`) |
+| `MATIDENTITY_CLIENT_ID` | Client in MatIdentity (Standard: `nsghomecontrol`) |
 | `MATIDENTITY_CLIENT_SECRET` | sein Geheimnis |
-| `MATIDENTITY_INTERNAL_URL` | wo nsgHome MatIdentity im Docker-Netz erreicht |
+| `MATIDENTITY_INTERNAL_URL` | wo nsgHomeControl MatIdentity im Docker-Netz erreicht |
 | `MATOS_NOTIFY_URL`, `MATOS_NOTIFY_TOKEN` | Benachrichtigungen in MatOS (MatOS setzt sie) |
 | `MATSMTP_*` | Nachrichten per Mail über MatSMTP |
-| `MAT_FRAME_ANCESTORS` | wer nsgHome in einem Rahmen zeigen darf (MatOS) |
+| `MAT_FRAME_ANCESTORS` | wer nsgHomeControl in einem Rahmen zeigen darf (MatOS) |
 
 Mit MatIdentity: Rücksprung `/signin-oidc`, nach dem Abmelden `/signout-callback-oidc`, Back-Channel-Logout `/signout-backchannel`.
 Die lokale Anmeldung bleibt unter `/Account/Login?local=1`.
@@ -84,7 +84,7 @@ Die lokale Anmeldung bleibt unter `/Account/Login?local=1`.
 
 - An Somfy und Toshiba: die Anmeldung mit deinen Zugangsdaten und die Befehle.
 - An Open-Meteo und Bright Sky: die Lage des Ortes, auf etwa einen Kilometer gerundet. Sonst nichts, auch kein Name der App.
-  Wohin deine Fenster zeigen, bleibt hier: Den Sonnenstand rechnet nsgHome selbst.
+  Wohin deine Fenster zeigen, bleibt hier: Den Sonnenstand rechnet nsgHomeControl selbst.
 
 Die Zugangsdaten liegen verschlüsselt im Datenordner, der Schlüssel dazu ebenfalls dort. Das schützt eine einzeln kopierte Datenbank, nicht
 eine Kopie des ganzen Ordners.
@@ -93,35 +93,40 @@ eine Kopie des ganzen Ordners.
 
 | Ordner | Inhalt |
 |---|---|
-| `src/NsgHome.Connectors` | die Systeme (TaHoma, Toshiba, Demo) in gemeinsamen Begriffen, dazu die Wetterdienste; kennt die App nicht |
-| `src/NsgHome.Web` | die App: `Home/` hält die Verbindungen, den Zustand und die Szenen, `Rules/` die Regeln (`RuleEngine` rechnet, `RuleHost` führt aus), `Pages/` die Seiten, `Platform/` die Beschreibung für MatOS |
-| `tools/NsgHome.Probe` | das Testprogramm der Vorprüfung |
-| `tests/NsgHome.Tests` | Tests mit nachgebauten Hersteller-Clouds, ohne Internet |
+| `src/NsgHomeControl.Connectors` | die Systeme (TaHoma, Toshiba, Demo) in gemeinsamen Begriffen, dazu die Wetterdienste; kennt die App nicht |
+| `src/NsgHomeControl.Web` | die App: `Home/` hält die Verbindungen, den Zustand und die Szenen, `Rules/` die Regeln (`RuleEngine` rechnet, `RuleHost` führt aus), `Pages/` die Seiten, `Platform/` die Beschreibung für MatOS |
+| `tools/NsgHomeControl.Probe` | das Testprogramm der Vorprüfung |
+| `tests/NsgHomeControl.Tests` | Tests mit nachgebauten Hersteller-Clouds, ohne Internet |
 
 Eine neue Marke ist eine neue Klasse (`IConnector`) und eine Zeile in `ConnectorTypes.cs`.
 
 ## Entwickeln
 
 ```
-dotnet run --project src/NsgHome.Web          # Daten in src/NsgHome.Web/appdata, Anmeldung admin/admin
-dotnet test NsgHome.slnx
+dotnet run --project src/NsgHomeControl.Web          # Daten in src/NsgHomeControl.Web/appdata, Anmeldung admin/admin
+dotnet test NsgHomeControl.slnx
 ```
 
 Warnungen sind Fehler, auch bekannte Sicherheitslücken in Paketen: Dann die gemeldete Version anheben, nicht die Meldung abschalten.
 
 ## Bauen und in MatOS installieren
 
-GitHub Actions testet jeden Push und baut auf `main` das Image `ghcr.io/nsg75/nsghome:latest`. Für MatOS:
-`catalog/nsghome.yml` nach `/data/catalog/` im MatOS-Volume kopieren, **Store → Reload catalog**, installieren.
+GitHub Actions testet jeden Push und baut auf `main` das Image `ghcr.io/nsg75/nsghomecontrol:latest`. In MatOS:
+
+1. `catalog/nsghomecontrol.yml` nach `/data/catalog/` im MatOS-Volume kopieren.
+2. Im **Store** ganz unten bei „Add an app of your own“ auf **Read the catalog again**, dann nsgHomeControl suchen und installieren.
+3. Über MatIdentity anmelden. Die erste Person wird Administrator.
+4. Unter **Orte und Räume** den Ort eintragen, unter **Systeme** die Konten verbinden, unter **Geräte** Art, Raum und Himmelsrichtung prüfen.
+5. Unter **Regeln** den Windschutz anlegen und einige Tage beobachten lassen, bevor er auf „Aktiv“ kommt.
 
 ## Fremder Code und Daten
 
 | Teil | Ort | Herkunft |
 |---|---|---|
-| MatUi 0.12.0 | `src/NsgHome.Web/wwwroot/matui/` | [Real-TTX/MatDesign](https://github.com/Real-TTX/MatDesign), mit Erlaubnis des Autors kopiert; Änderungen dort, nicht hier |
-| MatPlatform 2.4.0 | `src/NsgHome.Web/MatPlatform/` | ebenso |
-| Schnittstelle TaHoma | `src/NsgHome.Connectors/Tahoma/` | nach [python-overkiz-api](https://github.com/iMicknl/python-overkiz-api) (MIT) neu geschrieben |
-| Schnittstelle Toshiba | `src/NsgHome.Connectors/Toshiba/` | nach [Toshiba-AC-control](https://github.com/KaSroka/Toshiba-AC-control) (Apache 2.0) neu geschrieben |
+| MatUi 0.12.0 | `src/NsgHomeControl.Web/wwwroot/matui/` | [Real-TTX/MatDesign](https://github.com/Real-TTX/MatDesign), mit Erlaubnis des Autors kopiert; Änderungen dort, nicht hier |
+| MatPlatform 2.4.0 | `src/NsgHomeControl.Web/MatPlatform/` | ebenso |
+| Schnittstelle TaHoma | `src/NsgHomeControl.Connectors/Tahoma/` | nach [python-overkiz-api](https://github.com/iMicknl/python-overkiz-api) (MIT) neu geschrieben |
+| Schnittstelle Toshiba | `src/NsgHomeControl.Connectors/Toshiba/` | nach [Toshiba-AC-control](https://github.com/KaSroka/Toshiba-AC-control) (Apache 2.0) neu geschrieben |
 | MQTTnet | NuGet | [dotnet/MQTTnet](https://github.com/dotnet/MQTTnet) (MIT) |
 | Vorhersage | zur Laufzeit | [Open-Meteo](https://open-meteo.com/) (CC BY 4.0), Modell ICON des DWD |
 | Messwerte, Warnungen | zur Laufzeit | Deutscher Wetterdienst über [Bright Sky](https://brightsky.dev/) |
@@ -130,4 +135,4 @@ Diese Teile gehören ihren Autoren und stehen unter deren Bedingungen.
 
 ## Lizenz
 
-Der eigene Code von nsgHome steht unter der [MIT-Lizenz](LICENSE). Ausgenommen sind die Teile unter „Fremder Code und Daten“.
+Der eigene Code von nsgHomeControl steht unter der [MIT-Lizenz](LICENSE). Ausgenommen sind die Teile unter „Fremder Code und Daten“.

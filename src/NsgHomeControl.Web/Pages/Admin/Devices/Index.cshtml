@@ -1,0 +1,56 @@
+@page
+@model NsgHomeControl.Web.Pages.Admin.Devices.IndexModel
+@{
+    ViewData["Title"] = "Geräte";
+    ViewData["Sub"] = "Alles, was die verbundenen Systeme melden. Name, Art und Raum legst du hier fest; beim Hersteller ändert sich dadurch nichts.";
+    ViewData["Crumbs"] = new List<(string, string?)> { ("Geräte", null) };
+}
+
+<div class="mat-stack">
+    <partial name="_Messages" />
+    @if (Model.Devices.Count == 0)
+    {
+        <div class="mat-empty mat-empty--framed">
+            <span class="mat-empty__icon">@Ui.Icon("sliders")</span>
+            <div class="mat-empty__title">Noch keine Geräte</div>
+            <p>Verbinde zuerst ein System, dann stehen seine Geräte hier.</p>
+            <a class="mat-btn mat-btn--primary" href="/Admin/Systems">@Ui.Icon("plug")<span>Systeme</span></a>
+        </div>
+    }
+    else
+    {
+        <div class="mat-table-wrap">
+            <table class="mat-table">
+                <caption class="mat-sr-only">Geräte</caption>
+                <thead><tr><th scope="col">Name</th><th scope="col">Art</th><th scope="col">Raum</th><th scope="col">System</th><th scope="col">Zustand</th></tr></thead>
+                <tbody>
+                    @foreach (var device in Model.Devices)
+                    {
+                        <tr>
+                            <td data-label="Name" class="mat-table__primary"><div><a href="/Admin/Devices/Edit/@device.Id">@device.Name</a>@if (device.OwnName is not null) { <div class="mat-muted mat-small">Im System: @device.VendorName</div> }</div></td>
+                            <td data-label="Art">@Words.Of(device.Kind)</td>
+                            <td data-label="Raum">@if (device.Room is { } room) { @room.Name } else { <span class="mat-muted">Ohne Raum</span> }</td>
+                            <td data-label="System">@device.System!.Name</td>
+                            <td data-label="Zustand"><span>@Model.Status(device) @if (device.Hidden) { <span class="mat-pill mat-pill--plain">Ausgeblendet</span> }</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <section class="mat-stack" aria-labelledby="groups">
+            <h2 class="nsh-room__name" id="groups">Gruppen</h2>
+            @if (Model.Groups.Count > 0)
+            {
+                <ul class="mat-listgroup">
+                    @foreach (var group in Model.Groups)
+                    {
+                        <li><a class="mat-listgroup__item" href="/Admin/Devices/Group/@group.Id">@Ui.Icon("layers")<span class="mat-listgroup__text"><strong>@group.Name</strong><small>@(group.Devices.Count == 0 ? "Noch keine Geräte" : string.Join(", ", group.Devices.Select(d => d.Name).Order()))</small></span>@Ui.Icon("chevron-right")</a></li>
+                    }
+                </ul>
+            }
+            else { <p class="mat-muted mat-m-0">Eine Gruppe fasst Geräte zusammen, zum Beispiel „Ostseite“. Regeln und Szenen wählen sie dann wie ein einzelnes Gerät.</p> }
+            <div class="nsh-foot"><a class="mat-btn mat-btn--secondary" href="/Admin/Devices/Group">@Ui.Icon("plus")<span>Gruppe hinzufügen</span></a></div>
+        </section>
+    }
+</div>

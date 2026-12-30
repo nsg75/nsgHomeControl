@@ -2,11 +2,11 @@ MIT License
 
 Copyright (c) 2026 nsg75
 
-This license covers the code of nsgHome. It does NOT cover the following parts, which belong to their
+This license covers the code of nsgHomeControl. It does NOT cover the following parts, which belong to their
 authors and are under their own terms:
 
-- src/NsgHome.Web/MatPlatform/    – MatPlatform, a copy from Real-TTX/MatDesign, used with the permission of its author
-- src/NsgHome.Web/wwwroot/matui/  – MatUi, a copy from Real-TTX/MatDesign, used with the permission of its author
+- src/NsgHomeControl.Web/MatPlatform/    – MatPlatform, a copy from Real-TTX/MatDesign, used with the permission of its author
+- src/NsgHomeControl.Web/wwwroot/matui/  – MatUi, a copy from Real-TTX/MatDesign, used with the permission of its author
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -1,0 +1,8 @@
+@page
+@{
+    ViewData["Title"] = "Verbindungen";
+    ViewData["Sub"] = "Was nsgHomeControl von anderen Apps nutzt. MatOS verbindet das selbst; von Hand nur nötig, wenn nsgHomeControl ohne MatOS läuft.";
+    ViewData["Crumbs"] = new List<(string, string?)> { ("Verbindungen", null) };
+}
+@addTagHelper *, NsgHomeControl.Web
+<mat-connections />

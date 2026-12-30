@@ -1,0 +1,115 @@
+@page "{id:int?}"
+@model NsgHomeControl.Web.Pages.Admin.Scenes.EditModel
+@{
+    var input = Model.Input;
+    ViewData["Title"] = Model.Scene?.Name ?? "Neue Szene";
+    ViewData["Crumbs"] = new List<(string, string?)> { ("Szenen", "/Admin/Scenes"), (Model.Scene?.Name ?? "Neu", null) };
+    var several = Model.Targets.Where(t => t.Device is null).ToList();
+    var single = Model.Targets.Where(t => t.Device is not null).ToList();
+}
+
+<div class="mat-stack nsh-narrow">
+    @if (Model.Targets.Count == 0)
+    {
+        <div class="mat-empty mat-empty--framed">
+            <span class="mat-empty__icon">@Ui.Icon("sliders")</span>
+            <div class="mat-empty__title">Noch keine Geräte</div>
+            <p>Verbinde zuerst ein System, dann legst du hier fest, was seine Geräte tun sollen.</p>
+            <a class="mat-btn mat-btn--primary" href="/Admin/Systems">@Ui.Icon("plug")<span>Systeme</span></a>
+        </div>
+    }
+    <form method="post" class="mat-stack">
+        <div asp-validation-summary="All" class="mat-alert mat-alert--danger"></div>
+        <section class="mat-card" aria-label="Szene">
+            <div class="mat-card__body mat-stack">
+                <div class="mat-field">
+                    <label class="mat-label" for="name">Name</label>
+                    <input class="mat-input" id="name" name="Input.Name" value="@input.Name" maxlength="40" required autocomplete="off" />
+                </div>
+                <fieldset class="mat-field mat-fieldset">
+                    <legend class="mat-legend">Symbol</legend>
+                    <div class="nsh-icons">
+                        @foreach (var (icon, name) in SceneTemplates.Icons)
+                        {
+                            <label class="mat-choice nsh-icon" title="@name"><input type="radio" class="mat-sr-only" name="Input.Icon" value="@icon" checked="@(input.Icon == icon)" />@Ui.Icon(icon)<span class="mat-sr-only">@name</span></label>
+                        }
+                    </div>
+                </fieldset>
+            </div>
+        </section>
+
+        @foreach (var (title, icon, targets, hint) in new[]
+        {
+            ("Alle und Gruppen", "layers", several, "Gilt für jedes Gerät, das unten keine eigene Einstellung hat. Eine Gruppe geht dabei „Alle …“ vor."),
+            ("Einzelne Geräte", "sliders", single, "Geht vor: Was hier steht, zählt statt der Einstellung oben."),
+        })
+        {
+            if (targets.Count == 0) { continue; }
+            <section class="mat-card" aria-label="@title">
+                <div class="mat-card__head">@Ui.Icon(icon)<h2 class="mat-card__title">@title</h2></div>
+                <div class="mat-card__body nsh-conditions">
+                    @foreach (var target in targets)
+                    {
+                        var i = Model.Targets.ToList().IndexOf(target);
+                        var line = Model.Line(target);
+                        <fieldset class="mat-fieldset nsh-condition">
+                            <legend class="mat-sr-only">@target.Name</legend>
+                            <input type="hidden" name="Input.Lines[@i].Kind" value="@target.Kind" />
+                            <input type="hidden" name="Input.Lines[@i].Group" value="@target.Group" />
+                            <input type="hidden" name="Input.Lines[@i].Device" value="@target.Device" />
+                            <input type="hidden" name="Input.Lines[@i].Climate" value="@(target.Climate ? "true" : "false")" />
+                            <div class="nsh-condition__head">
+                                <label class="mat-label" for="use-@i">@target.Name</label>
+                                <select class="mat-select" id="use-@i" name="Input.Lines[@i].Use">
+                                    <option value="Off" selected="@(line.Use == SceneUse.Off)">@(target.Device is null ? "Nicht dabei" : "Keine eigene Einstellung")</option>
+                                    @if (!target.Climate) { <option value="Drive" selected="@(line.Use == SceneUse.Drive)">Fahren</option> }
+                                    else
+                                    {
+                                        <option value="SwitchOn" selected="@(line.Use == SceneUse.SwitchOn)">Einschalten</option>
+                                        <option value="SwitchOff" selected="@(line.Use == SceneUse.SwitchOff)">Ausschalten</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="nsh-condition__more">
+                                <div class="nsh-pair">
+                                    @if (!target.Climate)
+                                    {
+                                        <div class="mat-field"><label class="mat-label" for="position-@i">Höhe (%)</label><input class="mat-input" type="number" id="position-@i" name="Input.Lines[@i].Position" value="@line.Position" min="0" max="100" step="1" /><p class="mat-hint mat-m-0">0 ist ganz oben, 100 ganz unten.</p></div>
+                                        @if (target.Slats)
+                                        {
+                                            <div class="mat-field"><label class="mat-label" for="slats-@i">Lamellen (%)</label><input class="mat-input" type="number" id="slats-@i" name="Input.Lines[@i].Slats" value="@line.Slats" min="0" max="100" step="1" /><p class="mat-hint mat-m-0">0 ist offen, 100 geschlossen. Leer: bleiben, wie sie sind.</p></div>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <div class="mat-field">
+                                            <label class="mat-label" for="mode-@i">Betriebsart</label>
+                                            <select class="mat-select" id="mode-@i" name="Input.Lines[@i].Mode">@foreach (var mode in Model.Modes) { <option value="@mode" selected="@(line.Mode == mode)">@Words.Of(mode)</option> }</select>
+                                        </div>
+                                        <div class="mat-field nsh-only-target"><label class="mat-label" for="target-@i">Zieltemperatur (°C)</label><input class="mat-input" type="number" id="target-@i" name="Input.Lines[@i].Target" value="@line.Target" min="10" max="32" step="1" /></div>
+                                        <div class="mat-field">
+                                            <label class="mat-label" for="fan-@i">Lüfter</label>
+                                            <select class="mat-select" id="fan-@i" name="Input.Lines[@i].Fan"><option value="">Wie bisher</option>@foreach (var fan in Enum.GetValues<FanLevel>()) { <option value="@fan" selected="@(line.Fan == fan)">@Words.Of(fan)</option> }</select>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        </fieldset>
+                    }
+                    <p class="mat-hint mat-m-0">@hint</p>
+                </div>
+            </section>
+        }
+
+        @if (Model.Doors.Count > 0)
+        {
+            <div class="mat-alert mat-alert--info">@Ui.Icon("info")<div class="mat-alert__body">@Words.List(Model.Doors): Der Aussperrschutz gilt nur für Regeln. Eine Szene startet jemand von Hand, sie fährt @(Model.Doors.Count > 1 ? "diese Geräte" : "dieses Gerät") also auch herunter.</div></div>
+        }
+        <p class="mat-hint mat-m-0">Eine Szene zählt wie Bedienung von Hand: Danach pausieren die Komfortregeln für diese Geräte. Ein aktiver Windschutz geht vor, gesperrte Geräte bleiben stehen.</p>
+        <div class="nsh-foot">
+            <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Speichern</span></button>
+            <a class="mat-btn mat-btn--ghost" href="/Admin/Scenes">Abbrechen</a>
+            @if (Model.Scene is { } scene) { <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate data-confirm="Die Szene „@scene.Name“ verschwindet aus der Übersicht. Die Geräte bleiben, wie sie sind." data-confirm-title="Szene löschen?" data-confirm-ok="Löschen">@Ui.Icon("trash")<span>Löschen</span></button> }
+        </div>
+    </form>
+</div>

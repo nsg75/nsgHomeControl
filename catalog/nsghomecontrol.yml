@@ -1,0 +1,65 @@
+# nsgHomeControl – the entry for the MatOS store. Copy it to /data/catalog/nsghomecontrol.yml in the data volume of MatOS, then Store → Read the catalog again.
+# The image is built by the GitHub Actions of github.com/nsg75/nsgHomeControl.
+x-matos:
+  id: nsghomecontrol
+  name: nsgHomeControl
+  tagline: Zuhause bedienen
+  description: Jalousien, Rollläden und Klimaanlage an einer Stelle bedienen, mit Wetter und amtlichen Warnungen. Szenen stellen mehrere Geräte auf einen Klick. Regeln fahren Jalousien bei Wind hoch und beschatten bei Sonne und Hitze, die Klimaanlage kühlt erst danach. Angebunden sind TaHoma (Somfy) und Toshiba, dazu ein Demo-System zum Ausprobieren.
+  category: Tools
+  role: app
+  state: beta
+  stateNote: Eigene App. TaHoma und Toshiba laufen über die inoffiziellen Schnittstellen der Hersteller-Apps und können ausfallen, wenn die Hersteller etwas ändern.
+  icon: https://raw.githubusercontent.com/nsg75/nsgHomeControl/main/src/NsgHomeControl.Web/wwwroot/icon.svg
+  homepage: https://github.com/nsg75/nsgHomeControl
+  # The platform contract (/api): MatOS fills MAT_API_KEY and shows the Manage tab.
+  platform: true
+  consumes:
+    - capability: identity.oidc   # the sign-in through MatIdentity (MATIDENTITY_*)
+    - capability: mail.smtp       # messages by mail (MATSMTP_*)
+      params:
+        sender: nsghomecontrol
+    - capability: notify          # messages in MatOS (MATOS_NOTIFY_*)
+  ui:
+    service: web
+    port: 8080
+    hostPort: 4793
+    # With MatIdentity the app is opened here: its sign-in goes on to MatIdentity and back without a click.
+    signIn: /Account/Login
+  variables:
+    - key: NSGHOMECONTROL_ADMIN_PASSWORD
+      label: Passwort des lokalen Administrators
+      type: secret
+      generate: true
+      hidden: true
+    - key: TIMEZONE
+      label: Zeitzone
+      default: Europe/Berlin
+      advanced: true
+  notes:
+    - Nur über MatIdentity freigeben, nie öffentlich. Wer hier hineinkommt, bedient dein Haus und sieht am Verlauf, wann jemand da ist.
+    - Die erste Person, die sich über MatIdentity anmeldet, wird Administrator, alle weiteren werden Benutzer. Melde dich also zuerst selbst an.
+    - Danach unter Orte und Räume den Ort eintragen und unter Systeme die Konten von Somfy und Toshiba verbinden.
+    - Unter Regeln zuerst den Windschutz anlegen. Neue Regeln beobachten nur, bis du sie auf Aktiv stellst. Eine plötzliche Böe an deiner Fassade erkennt nsgHomeControl ohne Windsensor nicht.
+    - Alles liegt im Volume nsghomecontrol-data (/data) – Datenbank, verschlüsselte Zugangsdaten und die Schlüssel dazu; sichere es.
+    - Die lokale Anmeldung bleibt unter /Account/Login?local=1, auch wenn MatIdentity nicht erreichbar ist.
+  credentials:
+    - label: Benutzer (ohne MatIdentity)
+      value: admin
+    - label: Passwort
+      value: ${NSGHOMECONTROL_ADMIN_PASSWORD}
+      secret: true
+
+services:
+  web:
+    image: ghcr.io/nsg75/nsghomecontrol:latest
+    restart: unless-stopped
+    environment:
+      TZ: ${TIMEZONE:-Europe/Berlin}
+      NSGHOMECONTROL_ADMIN_PASSWORD: ${NSGHOMECONTROL_ADMIN_PASSWORD}
+      MAT_API_KEY: ${MAT_API_KEY}
+      MAT_FRAME_ANCESTORS: ${MAT_FRAME_ANCESTORS:-}
+    volumes:
+      - nsghomecontrol-data:/data
+
+volumes:
+  nsghomecontrol-data:

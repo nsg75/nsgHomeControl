@@ -9,6 +9,6 @@ TestResults/
 # Local tool settings
 .claude/
 # Local data of a development run
-src/NsgHome.Web/appdata/
+src/NsgHomeControl.Web/appdata/
 # Private notes, not part of the repository
 docs/

@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/NsgHomeControl.Connectors/NsgHomeControl.Connectors.csproj" />
+    <Project Path="src/NsgHomeControl.Web/NsgHomeControl.Web.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/NsgHomeControl.Probe/NsgHomeControl.Probe.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NsgHomeControl.Tests/NsgHomeControl.Tests.csproj" />
+  </Folder>
+</Solution>

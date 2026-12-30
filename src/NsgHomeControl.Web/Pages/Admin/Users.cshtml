@@ -1,0 +1,40 @@
+@page
+@model NsgHomeControl.Web.Pages.Admin.UsersModel
+@{
+    ViewData["Title"] = "Benutzer";
+    ViewData["Sub"] = "Benutzer bedienen die Geräte und sehen den Verlauf ohne Namen. Administratoren richten nsgHomeControl ein. Wer überhaupt Zugriff bekommt, regelst du in MatOS.";
+    ViewData["Crumbs"] = new List<(string, string?)> { ("Benutzer", null) };
+}
+
+<div class="mat-stack">
+    <partial name="_Messages" />
+    <div class="mat-table-wrap">
+        <table class="mat-table">
+            <caption class="mat-sr-only">Benutzer</caption>
+            <thead><tr><th scope="col">Name</th><th scope="col">Rolle</th><th scope="col">Anmeldung</th><th scope="col">Zuletzt angemeldet</th><th scope="col"><span class="mat-sr-only">Rolle ändern</span></th></tr></thead>
+            <tbody>
+                @foreach (var u in Model.Users)
+                {
+                    var admin = u.User.Role == Roles.Admin;
+                    <tr>
+                        <td data-label="Name" class="mat-table__primary">@u.User.DisplayName <span class="mat-muted">@u.User.UserName</span></td>
+                        <td data-label="Rolle"><span class="mat-pill @(admin ? "mat-pill--accent" : "mat-pill--plain")">@(admin ? "Administrator" : "Benutzer")</span></td>
+                        <td data-label="Anmeldung">@(u.User.ExternalSubject is null ? "Lokal" : "MatIdentity")</td>
+                        <td data-label="Zuletzt angemeldet" class="mat-text-nowrap">@Ui.Moment(u.LastSeenUtc)</td>
+                        <td>
+                            @if (Model.CanChange(u.User))
+                            {
+                                <form method="post" class="nsh-inline" data-confirm="@(admin ? $"{u.User.DisplayName} kann nsgHomeControl dann nicht mehr einrichten, nur noch bedienen." : $"{u.User.DisplayName} kann dann Systeme, Geräte und Benutzer verwalten.")" data-confirm-ok="Ändern">
+                                    <input type="hidden" name="id" value="@u.User.Id" />
+                                    <input type="hidden" name="role" value="@(admin ? Roles.User : Roles.Admin)" />
+                                    <button type="submit" class="mat-btn mat-btn--ghost mat-btn--sm">@(admin ? "Zum Benutzer machen" : "Zum Administrator machen")</button>
+                                </form>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <p class="mat-hint mat-m-0">Gibt MatIdentity eine Rolle vor, gilt sie ab der nächsten Anmeldung und ersetzt die Wahl hier.</p>
+</div>

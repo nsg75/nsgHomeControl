@@ -1,0 +1,32 @@
+@page "{id:int?}"
+@model NsgHomeControl.Web.Pages.Admin.Systems.EditModel
+@{
+    ViewData["Title"] = Model.System?.Name ?? Model.Type.Name + " verbinden";
+    ViewData["Sub"] = Model.Type.Description;
+    ViewData["Crumbs"] = new List<(string, string?)> { ("Systeme", "/Admin/Systems"), (Model.System?.Name ?? "Hinzufügen", null) };
+}
+
+<form method="post" class="mat-card nsh-narrow" autocomplete="off">
+    <div class="mat-card__body mat-stack">
+        <div asp-validation-summary="All" class="mat-text-danger"></div>
+        <div class="mat-field">
+            <label class="mat-label" for="name">Name</label>
+            <input class="mat-input" id="name" name="Name" value="@Model.Name" maxlength="60" required />
+        </div>
+        @foreach (var field in Model.Type.Fields)
+        {
+            <div class="mat-field">
+                <label class="mat-label" for="field-@field.Key">@field.Label</label>
+                <input class="mat-input" id="field-@field.Key" name="Fields[@field.Key]" type="@(field.Secret ? "password" : "text")" autocomplete="@field.Autocomplete" spellcheck="false" autocapitalize="off"
+                       placeholder="@(Model.IsStored ? "gespeichert – leer lassen, um es zu behalten" : "")" required="@(!Model.IsStored)" />
+            </div>
+        }
+        <p class="mat-hint mat-m-0">@Model.Type.Hint</p>
+        @if (Model.Type.Fields.Count > 0) { <p class="mat-hint mat-m-0">Die Zugangsdaten liegen verschlüsselt auf deinem Server und gehen nur an den Hersteller. Hier werden sie nicht wieder angezeigt.</p> }
+    </div>
+    <div class="mat-card__foot nsh-foot">
+        <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Speichern und verbinden</span></button>
+        <a class="mat-btn mat-btn--ghost" href="/Admin/Systems">Abbrechen</a>
+        @if (Model.System is { } system) { <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate data-confirm="@system.Name, die Zugangsdaten und die Geräte dieses Systems samt Namen und Räumen werden aus nsgHomeControl gelöscht. Beim Hersteller ändert sich nichts." data-confirm-title="System entfernen?" data-confirm-ok="Entfernen">@Ui.Icon("trash")<span>Entfernen</span></button> }
+    </div>
+</form>

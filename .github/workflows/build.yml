@@ -24,10 +24,10 @@ jobs:
         with:
           dotnet-version: "10.0.x"
       - name: Test
-        run: dotnet test NsgHome.slnx --configuration Release
+        run: dotnet test NsgHomeControl.slnx --configuration Release
 
   image:
-    # The image only from main: ghcr.io/<owner>/nsghome:latest and :<version>-<commit>.
+    # The image only from main: ghcr.io/<owner>/nsghomecontrol:latest and :<version>-<commit>.
     needs: test
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -38,7 +38,7 @@ jobs:
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           version="$(grep -oP '(?<=<Version>)[^<]+' Directory.Build.props)"
-          echo "image=ghcr.io/${owner}/nsghome" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${owner}/nsghomecontrol" >> "$GITHUB_OUTPUT"
           echo "version=${version}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3

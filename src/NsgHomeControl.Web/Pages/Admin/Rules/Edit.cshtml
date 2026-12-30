@@ -1,0 +1,281 @@
+@page "{id:int?}"
+@model NsgHomeControl.Web.Pages.Admin.Rules.EditModel
+@{
+    var input = Model.Input;
+    ViewData["Title"] = Model.Rule?.Name ?? "Neue Regel";
+    ViewData["Crumbs"] = new List<(string, string?)> { ("Regeln", "/Admin/Rules"), (Model.Rule?.Name ?? "Neu", null) };
+    var modes = new (RuleMode Value, string Label, string Text)[]
+    {
+        (RuleMode.Observe, "Beobachten", "Schreibt nur in den Verlauf, was sie tun würde."),
+        (RuleMode.Active, "Aktiv", input.Climate ? "Schaltet die Klimaanlage." : "Bewegt die Geräte."),
+        (RuleMode.Off, "Aus", "Tut nichts."),
+    };
+    var levels = new (RuleLevel Value, string Icon, string Label, string Text)[]
+    {
+        (RuleLevel.Protection, "shield", "Schutz", "Fährt ganz hoch und geht vor Bedienung von Hand."),
+        (RuleLevel.Comfort, "sun", "Komfort", "Wartet, wenn jemand von Hand bedient hat, und weicht dem Schutz."),
+    };
+    var acts = new (ClimateAct Value, string Label, string Text)[]
+    {
+        (ClimateAct.On, "Einschalten", "In der Betriebsart, die du festlegst."),
+        (ClimateAct.Off, "Ausschalten", "Bis jemand sie wieder einschaltet."),
+        (ClimateAct.Nothing, "Nur Nachricht", "Schaltet nichts."),
+    };
+    var kinds = input.Climate ? new[] { DeviceKind.AirConditioner } : [DeviceKind.Blind, DeviceKind.Shutter];
+    var fitting = Model.Devices.Where(d => HomeJson.Read<DeviceFeatures>(d.Features) is { } can && (input.Climate ? can.Power : !can.Power && (can.UpDown || can.Position))).OrderBy(d => d.Name).ToList();
+    // Also an empty group a rule already names: it may be filled later.
+    var groups = Model.Groups.Where(g => input.Groups.Contains(g.Id) || fitting.Any(d => d.Groups.Any(o => o.Id == g.Id))).ToList();
+    var modesOfAll = Model.Devices.SelectMany(d => HomeJson.Read<DeviceFeatures>(d.Features).Modes).Distinct().Order().ToList();
+    if (modesOfAll.Count == 0) { modesOfAll = [.. Enum.GetValues<AcMode>()]; }
+    static string Clock(TimeOnly? time) => time?.ToString("HH:mm") ?? "";
+    static string Hint(ConditionKind kind) => kind switch
+    {
+        ConditionKind.Gust => "Gemessen oder für die nächsten Stunden vorhergesagt. Steht am Gerät ein niedrigerer Grenzwert, gilt dieser.",
+        ConditionKind.Alert => "Vom Deutschen Wetterdienst.",
+        ConditionKind.Sun => "Für jedes Fenster einzeln berechnet. Dafür braucht das Gerät eine Himmelsrichtung. Volle Sonne bringt etwa 500 bis 800 W/m².",
+        ConditionKind.Temperature => "Gemessen, sonst vorhergesagt. Ohne „Vorbei unter“ zählt der Wert nur für den Start.",
+        ConditionKind.MaxToday => "Hilft im Osten: Morgens ist es noch kühl, wenn die Sonne schon aufs Fenster scheint.",
+        ConditionKind.Indoor => "Gemessen von der Klimaanlage im selben Raum. Ihr Fühler sitzt meist unter der Decke, dort ist es etwas wärmer.",
+        ConditionKind.Chilly => "Zum Heizen: gilt, solange es im Raum höchstens so warm ist.",
+        ConditionKind.Running => "Zählt, seit die Klimaanlage eingeschaltet ist, egal von wem.",
+        ConditionKind.Shaded => "Wartet, solange eine Regel im selben Raum gerade eine Jalousie oder einen Rollladen herunterfahren will. Darf dort nichts herunter, zum Beispiel bei Wind, wartet sie nicht.",
+        _ => "Ohne Zeit am Morgen endet die Nacht mit dem Sonnenaufgang.",
+    };
+}
+
+<div class="mat-stack nsh-narrow">
+    <partial name="_Messages" />
+    @* The address without a handler: else saving after a look back would only look back again. *@
+    <form method="post" asp-antiforgery="true" action="/Admin/Rules/Edit@(Model.Rule is { } saved ? "/" + saved.Id : "")" class="mat-stack nsh-rule-form">
+        <div asp-validation-summary="All" class="mat-alert mat-alert--danger"></div>
+        <input type="hidden" name="Input.Climate" value="@(input.Climate ? "true" : "false")" />
+        <section class="mat-card" aria-label="Regel">
+            <div class="mat-card__body mat-stack">
+                <div class="mat-field">
+                    <label class="mat-label" for="name">Name</label>
+                    <input class="mat-input" id="name" name="Input.Name" value="@input.Name" maxlength="60" required autocomplete="off" />
+                </div>
+                <fieldset class="mat-field mat-fieldset">
+                    <legend class="mat-legend">Betrieb</legend>
+                    <div class="mat-choices nsh-choices">
+                        @foreach (var (value, label, text) in modes)
+                        {
+                            <label class="mat-choice"><input type="radio" name="Input.Mode" value="@value" checked="@(input.Mode == value)" /><span class="mat-choice__text"><strong>@label</strong><small>@text</small></span></label>
+                        }
+                    </div>
+                </fieldset>
+                @if (!input.Climate)
+                {
+                <fieldset class="mat-field mat-fieldset">
+                    <legend class="mat-legend">Stufe</legend>
+                    <div class="mat-choices">
+                        @foreach (var (value, icon, label, text) in levels)
+                        {
+                            <label class="mat-choice"><input type="radio" name="Input.Level" value="@value" checked="@(input.Level == value)" /><span class="mat-choice__text"><strong>@Ui.Icon(icon) @label</strong><small>@text</small></span></label>
+                        }
+                    </div>
+                </fieldset>
+                }
+            </div>
+        </section>
+
+        <section class="mat-card" aria-labelledby="when">
+            <div class="mat-card__head">@Ui.Icon("cloud")<h2 class="mat-card__title" id="when">Wenn</h2></div>
+            <div class="mat-card__body nsh-conditions">
+                @for (var i = 0; i < input.When.Count; i++)
+                {
+                    var c = input.When[i];
+                    var unit = RuleWords.Unit(c.Kind);
+                    <fieldset class="mat-fieldset nsh-condition">
+                        <input type="hidden" name="Input.When[@i].Kind" value="@c.Kind" />
+                        <legend class="mat-sr-only">@RuleWords.Of(c.Kind)</legend>
+                        <div class="nsh-condition__head">
+                            <label class="mat-label" for="use-@i">@RuleWords.Of(c.Kind)</label>
+                            <select class="mat-select" id="use-@i" name="Input.When[@i].Use">
+                                <option value="Off" selected="@(c.Use == ConditionUse.Off)">Zählt nicht</option>
+                                <option value="Must" selected="@(c.Use == ConditionUse.Must)">Muss erfüllt sein</option>
+                                @if (c.Kind != ConditionKind.Shaded) { <option value="Any" selected="@(c.Use == ConditionUse.Any)">Eine davon genügt</option> }
+                            </select>
+                        </div>
+                        <div class="nsh-condition__more">
+                            <div class="nsh-pair">
+                                @if (RuleForm.HasLimit(c.Kind))
+                                {
+                                    <div class="mat-field"><label class="mat-label" for="limit-@i">@(c.Kind == ConditionKind.Chilly ? "Bis" : "Ab") (@unit)</label><input class="mat-input" type="number" id="limit-@i" name="Input.When[@i].Limit" value="@c.Limit" step="1" /></div>
+                                }
+                                @if (RuleForm.HasRelease(c.Kind))
+                                {
+                                    <div class="mat-field"><label class="mat-label" for="release-@i">Vorbei @(c.Kind == ConditionKind.Chilly ? "über" : "unter") (@unit)</label><input class="mat-input" type="number" id="release-@i" name="Input.When[@i].Release" value="@c.Release" step="1" /></div>
+                                }
+                                @if (c.Kind is ConditionKind.Gust or ConditionKind.Alert)
+                                {
+                                    <div class="mat-field"><label class="mat-label" for="hours-@i">Vorlauf (Stunden)</label><input class="mat-input" type="number" id="hours-@i" name="Input.When[@i].Hours" value="@c.Hours" min="0" max="12" step="1" /></div>
+                                }
+                                @if (c.Kind == ConditionKind.Night)
+                                {
+                                    <div class="mat-field"><label class="mat-label" for="sunset">Minuten nach Sonnenuntergang</label><input class="mat-input" type="number" id="sunset" name="Input.When[@i].AfterSunset" value="@c.AfterSunset" min="-120" max="240" step="1" /></div>
+                                    <div class="mat-field"><label class="mat-label" for="until">Bis (Montag bis Freitag)</label><input class="mat-input" type="time" id="until" name="Input.When[@i].Until" value="@Clock(c.Until)" /></div>
+                                    <div class="mat-field"><label class="mat-label" for="until-weekend">Bis (Samstag und Sonntag)</label><input class="mat-input" type="time" id="until-weekend" name="Input.When[@i].UntilWeekend" value="@Clock(c.UntilWeekend)" /></div>
+                                }
+                            </div>
+                            <p class="mat-hint mat-m-0">@Hint(c.Kind)</p>
+                        </div>
+                    </fieldset>
+                }
+                <p class="mat-hint mat-m-0">Alles mit „Muss erfüllt sein“ muss zutreffen, dazu mindestens eines mit „Eine davon genügt“.</p>
+            </div>
+        </section>
+
+        <section class="mat-card" aria-labelledby="then">
+            <div class="mat-card__head">@Ui.Icon("sliders")<h2 class="mat-card__title" id="then">Dann</h2></div>
+            <div class="mat-card__body mat-stack">
+                <fieldset class="mat-field mat-fieldset">
+                    <legend class="mat-legend">Geräte</legend>
+                    <div class="mat-checks">
+                        @foreach (var kind in kinds)
+                        {
+                            <label class="mat-check"><input type="checkbox" name="Input.Kinds" value="@kind" checked="@input.Kinds.Contains(kind)" /><span>@Words.All(kind)</span></label>
+                        }
+                        @foreach (var group in groups)
+                        {
+                            <label class="mat-check"><input type="checkbox" name="Input.Groups" value="@group.Id" checked="@input.Groups.Contains(group.Id)" /><span>@group.Name <span class="mat-muted">Gruppe</span></span></label>
+                        }
+                        @foreach (var device in fitting)
+                        {
+                            <label class="mat-check"><input type="checkbox" name="Input.Devices" value="@device.Id" checked="@input.Devices.Contains(device.Id)" /><span>@device.Name</span></label>
+                        }
+                    </div>
+                </fieldset>
+                @if (input.Climate)
+                {
+                    <fieldset class="mat-field mat-fieldset">
+                        <legend class="mat-legend">Aktion</legend>
+                        <div class="mat-choices nsh-choices">
+                            @foreach (var (value, label, text) in acts)
+                            {
+                                <label class="mat-choice"><input type="radio" name="Input.Act" value="@value" checked="@(input.Act == value)" /><span class="mat-choice__text"><strong>@label</strong><small>@text</small></span></label>
+                            }
+                        </div>
+                    </fieldset>
+                    <div class="nsh-pair nsh-only-on">
+                        <div class="mat-field">
+                            <label class="mat-label" for="ac-mode">Betriebsart</label>
+                            <select class="mat-select" id="ac-mode" name="Input.AcMode">@foreach (var mode in modesOfAll) { <option value="@mode" selected="@(input.AcMode == mode)">@Words.Of(mode)</option> }</select>
+                        </div>
+                        <div class="mat-field nsh-only-target"><label class="mat-label" for="target">Zieltemperatur (°C)</label><input class="mat-input" type="number" id="target" name="Input.Target" value="@input.Target" min="10" max="32" step="1" /></div>
+                        <div class="mat-field">
+                            <label class="mat-label" for="fan">Lüfter</label>
+                            <select class="mat-select" id="fan" name="Input.Fan"><option value="">Wie bisher</option>@foreach (var fan in Enum.GetValues<FanLevel>()) { <option value="@fan" selected="@(input.Fan == fan)">@Words.Of(fan)</option> }</select>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                <p class="mat-m-0 nsh-only-protection">Die Geräte fahren ganz hoch und bleiben oben, bis es vorbei ist.</p>
+                <div class="nsh-pair nsh-only-comfort">
+                    <div class="mat-field"><label class="mat-label" for="position">Höhe (%)</label><input class="mat-input" type="number" id="position" name="Input.Position" value="@input.Position" min="0" max="100" step="1" /><p class="mat-hint mat-m-0">0 ist ganz oben, 100 ganz unten.</p></div>
+                    <div class="mat-field"><label class="mat-label" for="slats">Lamellen (%)</label><input class="mat-input" type="number" id="slats" name="Input.Slats" value="@input.Slats" min="0" max="100" step="1" /><p class="mat-hint mat-m-0">0 ist offen, 100 geschlossen. Leer: bleiben, wie sie sind.</p></div>
+                </div>
+                }
+                <div class="nsh-pair">
+                    <div class="mat-field"><label class="mat-label" for="after">Beginnt nach (Minuten)</label><input class="mat-input" type="number" id="after" name="Input.After" value="@input.After" min="0" max="240" step="1" /><p class="mat-hint mat-m-0">So lange muss es ununterbrochen zutreffen.</p></div>
+                    <div class="mat-field"><label class="mat-label" for="release">Endet nach (Minuten)</label><input class="mat-input" type="number" id="release" name="Input.Release" value="@input.Release" min="0" max="480" step="1" /><p class="mat-hint mat-m-0">So lange muss es ununterbrochen vorbei sein.</p></div>
+                </div>
+                <div class="mat-field @(input.Climate ? "nsh-only-on" : "nsh-only-comfort")">
+                    <label class="mat-label" for="back">Danach</label>
+                    <select class="mat-select" id="back" name="Input.Back">
+                        <option value="Up" selected="@(input.Back == BackTo.Up)">@(input.Climate ? "Ausschalten" : "Rollläden ganz hoch")</option>
+                        <option value="Before" selected="@(input.Back == BackTo.Before)">@(input.Climate ? "Wie vor der Regel" : "Rollläden wie vor der Regel")</option>
+                    </select>
+                    @if (!input.Climate) { <p class="mat-hint mat-m-0">Außenjalousien fahren immer ganz hoch: Dort kann ihnen der Wind nichts anhaben.</p> }
+                </div>
+                <label class="mat-switch @(input.Climate ? "nsh-only-switching" : "nsh-only-comfort")"><input type="checkbox" role="switch" name="Input.Tell" value="true" checked="@input.Tell" /><span class="mat-switch__track"></span><span>Nachricht an die Administratoren, wenn die Regel beginnt</span></label>
+            </div>
+        </section>
+
+        <section class="mat-card nsh-only-comfort" aria-labelledby="only">
+            <div class="mat-card__head">@Ui.Icon("clock")<h2 class="mat-card__title" id="only">Nur zu bestimmten Zeiten</h2></div>
+            <div class="mat-card__body mat-stack">
+                <div class="nsh-pair">
+                    <div class="mat-field"><label class="mat-label" for="from">Von</label><input class="mat-input" type="time" id="from" name="Input.From" value="@Clock(input.From)" /></div>
+                    <div class="mat-field"><label class="mat-label" for="to">Bis</label><input class="mat-input" type="time" id="to" name="Input.To" value="@Clock(input.To)" /></div>
+                </div>
+                <fieldset class="mat-field mat-fieldset">
+                    <legend class="mat-legend">Wochentage</legend>
+                    <div class="mat-checks mat-checks--inline">@foreach (var (day, name) in RuleForm.Week) { <label class="mat-check"><input type="checkbox" name="Input.Days" value="@day" checked="@input.Days.Contains(day)" /><span>@name</span></label> }</div>
+                </fieldset>
+                <fieldset class="mat-field mat-fieldset">
+                    <legend class="mat-legend">Monate</legend>
+                    <div class="mat-checks mat-checks--inline">@foreach (var (month, name) in RuleForm.Year) { <label class="mat-check"><input type="checkbox" name="Input.Months" value="@month" checked="@input.Months.Contains(month)" /><span>@name</span></label> }</div>
+                </fieldset>
+                <p class="mat-hint mat-m-0">Was leer bleibt, schränkt nichts ein.</p>
+            </div>
+        </section>
+
+        <div class="nsh-foot">
+            <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Speichern</span></button>
+            <a class="mat-btn mat-btn--ghost" href="/Admin/Rules">Abbrechen</a>
+            @if (Model.Rule is { } rule) { <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate data-confirm="Die Regel „@rule.Name“ wird gelöscht. @(input.Climate ? "Hat sie die Klimaanlage eingeschaltet, geht sie aus." : "Geräte, die sie heruntergefahren hat, fahren zurück.")" data-confirm-title="Regel löschen?" data-confirm-ok="Löschen">@Ui.Icon("trash")<span>Löschen</span></button> }
+        </div>
+
+        <section class="mat-card" id="review" aria-labelledby="review-title">
+            <div class="mat-card__head">@Ui.Icon("restore")<h2 class="mat-card__title" id="review-title">Rückblick</h2></div>
+            <div class="mat-card__body mat-stack">
+                @if (input.Climate)
+                {
+                    <p class="mat-m-0">Für die Klimaanlage gibt es keinen Rückblick: Wie warm es früher im Raum war, weiß nsgHomeControl nicht. Lass die Regel stattdessen ein paar warme Tage beobachten. Was sie getan hätte, steht dann im <a href="/History">Verlauf</a>.</p>
+                }
+                else
+                {
+                <p class="mat-m-0">Was hätte die Regel mit den Werten oben getan? Gerechnet wird mit dem Wetter von damals und zusammen mit deinen anderen Regeln. Gespeichert oder bewegt wird dabei nichts.</p>
+                <div class="nsh-room-row">
+                    <select class="mat-select" name="Span" aria-label="Zeitraum">
+                        <option value="Month" selected="@(Model.Span == ReviewSpan.Month)">Letzte 30 Tage</option>
+                        <option value="Quarter" selected="@(Model.Span == ReviewSpan.Quarter)">Letzte 90 Tage</option>
+                        <option value="Summer" selected="@(Model.Span == ReviewSpan.Summer)">Letzter Sommer</option>
+                    </select>
+                    <button type="submit" class="mat-btn mat-btn--secondary" asp-page-handler="Review" asp-fragment="review">@Ui.Icon("eye")<span>Ausprobieren</span></button>
+                </div>
+                }
+                @if (Model.ReviewProblem is { } problem) { <p class="mat-text-danger mat-m-0" role="alert">@problem</p> }
+                @if (Model.Reviews is { } reviews)
+                {
+                    <div class="mat-stack" role="status">
+                        @foreach (var review in reviews)
+                        {
+                            <div class="mat-stack nsh-review">
+                                <h3 class="nsh-room__name">@review.Name</h3>
+                                <div class="mat-stats">
+                                    <div class="mat-stat"><span class="mat-stat__label">Herunter</span><span class="mat-stat__value">@review.Downs-mal</span></div>
+                                    <div class="mat-stat"><span class="mat-stat__label">Unten</span><span class="mat-stat__value">@Ui.Whole(review.Down.TotalHours, "Std.")</span></div>
+                                    <div class="mat-stat"><span class="mat-stat__label">Schutz begann</span><span class="mat-stat__value">@review.Alarms-mal</span></div>
+                                    <div class="mat-stat"><span class="mat-stat__label">Schutz aktiv</span><span class="mat-stat__value">@Ui.Whole(review.Protected.TotalHours, "Std.")</span></div>
+                                </div>
+                                @if (review.Events.Count > 0)
+                                {
+                                    <details class="mat-collapse">
+                                        <summary>Die letzten Fahrten @Ui.Icon("chevron-down", "mat-accordion__chev")</summary>
+                                        <div class="mat-accordion__body">
+                                            <div class="mat-table-wrap"><table class="mat-table">
+                                                <caption class="mat-sr-only">Fahrten von @review.Name, die neueste zuerst</caption>
+                                                <thead><tr><th scope="col">Zeit</th><th scope="col">Was</th><th scope="col">Warum</th></tr></thead>
+                                                <tbody>
+                                                    @foreach (var e in review.Events.Reverse().Take(30))
+                                                    {
+                                                        <tr><td data-label="Zeit" class="mat-text-nowrap">@Ui.Moment(e.At)</td><td data-label="Was">@Words.Of(e.Goal.Command)</td><td data-label="Warum">@e.Rule: @e.Reason</td></tr>
+                                                    }
+                                                </tbody>
+                                            </table></div>
+                                        </div>
+                                    </details>
+                                }
+                            </div>
+                        }
+                        @foreach (var note in Model.ReviewNotes) { <div class="mat-alert mat-alert--warning">@Ui.Icon("alert")<div class="mat-alert__body">@note</div></div> }
+                        <p class="mat-hint mat-m-0">Vom @Model.ReviewDays.From.ToString("d. MMMM yyyy", Ui.De) bis @Model.ReviewDays.To.ToString("d. MMMM yyyy", Ui.De). Frühere amtliche Warnungen sind nicht dabei, an Gewittertagen wäre also öfter hochgefahren worden. Wetterwerte: <a href="https://open-meteo.com/" target="_blank" rel="noreferrer noopener">Open-Meteo</a>.</p>
+                    </div>
+                }
+            </div>
+        </section>
+    </form>
+</div>

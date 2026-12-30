@@ -1,0 +1,94 @@
+@page "{id:int}"
+@model NsgHomeControl.Web.Pages.Admin.Devices.EditModel
+@{
+    var device = Model.Device;
+    ViewData["Title"] = device.Name;
+    ViewData["Crumbs"] = new List<(string, string?)> { ("Geräte", "/Admin/Devices"), (device.Name, null) };
+}
+
+<div class="mat-stack nsh-narrow">
+    @if (device.Gone)
+    {
+        <div class="mat-alert mat-alert--warning">@Ui.Icon("alert")<div class="mat-alert__body">@device.System!.Name meldet dieses Gerät nicht mehr. Kommt es zurück, gelten Name und Raum wieder.</div></div>
+    }
+    <form method="post" class="mat-card">
+        <div class="mat-card__body mat-stack">
+            <div asp-validation-summary="All" class="mat-text-danger"></div>
+            <div class="mat-field">
+                <label class="mat-label" for="name">Name</label>
+                <input class="mat-input" id="name" name="Name" value="@Model.Name" placeholder="@device.VendorName" maxlength="60" autocomplete="off" />
+                <p class="mat-hint mat-m-0">Leer lassen, um den Namen aus dem System zu übernehmen.</p>
+            </div>
+            <div class="mat-field">
+                <label class="mat-label" for="kind">Art</label>
+                <select class="mat-select" id="kind" name="Kind">
+                    <option value="">Wie im System (@Words.Of(device.VendorKind))</option>
+                    @foreach (var kind in new[] { DeviceKind.Blind, DeviceKind.Shutter, DeviceKind.AirConditioner, DeviceKind.Other }) { <option value="@kind" selected="@(Model.Kind == kind)">@Words.Of(kind)</option> }
+                </select>
+                <p class="mat-hint mat-m-0">Außenjalousien sind windempfindlich. „Alle Jalousien hoch“ fährt nur sie, keine Rollläden.</p>
+            </div>
+            <div class="mat-field">
+                <label class="mat-label" for="room">Raum</label>
+                <select class="mat-select" id="room" name="RoomId">
+                    <option value="">Ohne Raum</option>
+                    @foreach (var place in Model.Places)
+                    {
+                        <optgroup label="@place.Name">@foreach (var room in place.Rooms.OrderBy(r => r.Name)) { <option value="@room.Id" selected="@(Model.RoomId == room.Id)">@room.Name</option> }</optgroup>
+                    }
+                </select>
+                <p class="mat-hint mat-m-0">Räume legst du unter <a href="/Admin/Places">Orte und Räume</a> an.@(Model.Can.Power ? " Über den Raum weiß nsgHomeControl auch, auf welche Jalousien und Rollläden die Klimaanlage warten soll." : "")</p>
+            </div>
+            <label class="mat-switch"><input type="checkbox" role="switch" name="Hidden" value="true" checked="@Model.Hidden" /><span class="mat-switch__track"></span><span>In der Übersicht ausblenden</span></label>
+            @if (Model.Obeys) { <hr class="mat-m-0" /> }
+            @if (Model.Drives)
+            {
+                <div class="mat-field">
+                    <label class="mat-label" for="facing">Himmelsrichtung</label>
+                    <select class="mat-select" id="facing" name="Facing">
+                        <option value="">Nicht angegeben</option>
+                        @foreach (var (degrees, name) in RuleWords.Directions) { <option value="@degrees" selected="@(Model.Facing == degrees)">@name</option> }
+                    </select>
+                    <p class="mat-hint mat-m-0">Wohin du schaust, wenn du aus dem Fenster siehst. Daraus berechnet nsgHomeControl, wann die Sonne darauf scheint.</p>
+                </div>
+                <div class="mat-field">
+                    <label class="mat-label" for="wind">Windgrenzwert (km/h)</label>
+                    <input class="mat-input" type="number" id="wind" name="WindLimit" value="@Model.WindLimit" min="10" max="150" step="1" />
+                    <p class="mat-hint mat-m-0">Steht in den Unterlagen des Herstellers. Er macht deine Windregel für dieses Gerät vorsichtiger, nie lockerer. Ohne Windregel bewirkt er nichts.</p>
+                </div>
+                <label class="mat-switch"><input type="checkbox" role="switch" name="NeverDown" value="true" checked="@Model.NeverDown" /><span class="mat-switch__track"></span><span>Nie von selbst herunterfahren (Aussperrschutz für Türen)</span></label>
+            }
+            @if (Model.Obeys)
+            {
+                <div class="mat-field">
+                    <label class="mat-label" for="lock">Sperre</label>
+                    <select class="mat-select" id="lock" name="LockHours">
+                        @if (Model.LockedUntilUtc is { } until) { <option value="">Gesperrt bis @Ui.Moment(until)</option> <option value="0">Sperre aufheben</option> } else { <option value="">Nicht gesperrt</option> }
+                        <option value="2">Für 2 Stunden sperren</option>
+                        <option value="8">Für 8 Stunden sperren</option>
+                        <option value="24">Für 24 Stunden sperren</option>
+                        <option value="168">Für eine Woche sperren</option>
+                    </select>
+                    <p class="mat-hint mat-m-0">@(Model.Drives ? "Für Fensterputzer und Handwerker: nsgHomeControl bewegt das Gerät dann gar nicht, auch nicht bei Wind. Wandschalter und Hersteller-App gehen weiter."
+                        : "nsgHomeControl schaltet das Gerät dann gar nicht. Fernbedienung und Hersteller-App gehen weiter.")</p>
+                </div>
+            }
+        </div>
+        <div class="mat-card__foot nsh-foot">
+            <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Speichern</span></button>
+            <a class="mat-btn mat-btn--ghost" href="/Admin/Devices">Abbrechen</a>
+            @if (device.Gone) { <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate data-confirm="@device.Name wird aus nsgHomeControl entfernt. Der Verlauf bleibt." data-confirm-ok="Entfernen">@Ui.Icon("trash")<span>Entfernen</span></button> }
+        </div>
+    </form>
+    <section class="mat-card" aria-labelledby="facts">
+        <div class="mat-card__head">@Ui.Icon("info")<h2 class="mat-card__title" id="facts">Aus dem System</h2></div>
+        <div class="mat-card__body">
+            <dl class="mat-kv">
+                <dt>System</dt><dd>@device.System!.Name</dd>
+                <dt>Name dort</dt><dd>@device.VendorName</dd>
+                <dt>Typ dort</dt><dd>@device.VendorType</dd>
+                <dt>Kann</dt><dd>@Words.Of(Model.Can)</dd>
+                <dt>Letzte Meldung</dt><dd>@Ui.Moment(Model.LastSeenUtc)</dd>
+            </dl>
+        </div>
+    </section>
+</div>

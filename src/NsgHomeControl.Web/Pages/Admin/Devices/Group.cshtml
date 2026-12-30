@@ -1,0 +1,38 @@
+@page "{id:int?}"
+@model NsgHomeControl.Web.Pages.Admin.Devices.GroupModel
+@{
+    ViewData["Title"] = Model.Group?.Name ?? "Neue Gruppe";
+    ViewData["Sub"] = "Regeln und Szenen können eine Gruppe auswählen wie ein einzelnes Gerät.";
+    ViewData["Crumbs"] = new List<(string, string?)> { ("Geräte", "/Admin/Devices"), (Model.Group?.Name ?? "Neue Gruppe", null) };
+    var used = Words.List(Model.Users);
+}
+
+<div class="mat-stack nsh-narrow">
+    <form method="post" class="mat-stack">
+        <div asp-validation-summary="All" class="mat-alert mat-alert--danger"></div>
+        <section class="mat-card" aria-label="Gruppe">
+            <div class="mat-card__body mat-stack">
+                <div class="mat-field">
+                    <label class="mat-label" for="name">Name</label>
+                    <input class="mat-input" id="name" name="Name" value="@Model.Name" maxlength="60" required autocomplete="off" placeholder="zum Beispiel Ostseite" />
+                </div>
+                <fieldset class="mat-field mat-fieldset">
+                    <legend class="mat-legend">Geräte</legend>
+                    @if (Model.Devices.Count == 0) { <p class="mat-muted mat-m-0">Noch keine Geräte. Verbinde zuerst ein System.</p> }
+                    <div class="mat-checks">
+                        @foreach (var device in Model.Devices)
+                        {
+                            <label class="mat-check"><input type="checkbox" name="Members" value="@device.Id" checked="@Model.Members.Contains(device.Id)" /><span>@device.Name <span class="mat-muted">@Words.Of(device.Kind)</span></span></label>
+                        }
+                    </div>
+                </fieldset>
+                @if (used.Length > 0) { <p class="mat-hint mat-m-0">Verwendet in: @used.</p> }
+            </div>
+        </section>
+        <div class="nsh-foot">
+            <button type="submit" class="mat-btn mat-btn--primary">@Ui.Icon("save")<span>Speichern</span></button>
+            <a class="mat-btn mat-btn--ghost" href="/Admin/Devices">Abbrechen</a>
+            @if (Model.Group is { } group) { <button type="submit" class="mat-btn mat-btn--danger" asp-page-handler="Delete" formnovalidate data-confirm="Die Gruppe „@group.Name“ wird gelöscht, ihre Geräte bleiben. @(used.Length > 0 ? used + (Model.Users.Count > 1 ? " gelten" : " gilt") + " dann nicht mehr für sie." : "Keine Regel und keine Szene verwendet sie.")" data-confirm-title="Gruppe löschen?" data-confirm-ok="Löschen">@Ui.Icon("trash")<span>Löschen</span></button> }
+        </div>
+    </form>
+</div>
