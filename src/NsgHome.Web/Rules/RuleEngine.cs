@@ -38,11 +38,36 @@ public sealed record RuleDevice(int Id, string Name, DeviceKind Kind, DeviceFeat
     public bool NeverDown { get; init; }
     public DateTimeOffset? LockedUntil { get; init; }
     public Sky? Sky { get; init; }
+
+    /// <summary>How warm it is in its room.</summary>
+    public int? Indoor { get; init; }
+    /// <summary>The blinds and shutters of its room that a rule is about to bring down.</summary>
+    public IReadOnlyList<string> Coming { get; init; } = [];
+    /// <summary>The same if the rules that only observe were active.</summary>
+    public IReadOnlyList<string> WouldCome { get; init; } = [];
 }
 
 public sealed record RuleSettings(TimeSpan HandPause, DateTimeOffset? PausedUntil, TimeZoneInfo Zone);
 
-public sealed record Goal(int Position, int? Slats = null);
+/// <summary>What a device shall be: at a height, with its slats, or an air conditioner on or off. What is null does not matter.</summary>
+public sealed record Goal(int? Position, int? Slats = null)
+{
+    public static readonly Goal Off = new((int?)null) { On = false };
+
+    public bool? On { get; init; }
+    public AcMode? Mode { get; init; }
+    public int? Target { get; init; }
+    public FanLevel? Fan { get; init; }
+
+    [JsonIgnore]
+    public DeviceCommand Command => new() { Position = Position, Slats = Slats, On = On, Mode = Mode, Target = Target, Fan = Fan };
+
+    /// <summary>The state once the goal is reached.</summary>
+    public DeviceState Applied(DeviceState state) => state with
+    {
+        Position = Position ?? state.Position, Slats = Slats ?? state.Slats, On = On ?? state.On, Mode = Mode ?? state.Mode, Target = Target ?? state.Target, Fan = Fan ?? state.Fan,
+    };
+}
 
 // ---- What is remembered from one moment to the next, stored as JSON with the device.
 
@@ -67,7 +92,7 @@ public sealed class Run
     public string? Name { get; set; }
     public Following? Following { get; set; }
     /// <summary>Where the device was before the rule took it.</summary>
-    public int? Before { get; set; }
+    public Goal? Before { get; set; }
     /// <summary>Where it goes now that the rule is over.</summary>
     public Goal? Rest { get; set; }
     public DateTimeOffset? SentAt { get; set; }
@@ -87,6 +112,8 @@ public sealed class DeviceMemory
     public Dictionary<int, RuleTrack> Rules { get; set; } = [];
     /// <summary>When somebody operated it last.</summary>
     public DateTimeOffset? HandAt { get; set; }
+    /// <summary>Since when an air conditioner has been running.</summary>
+    public DateTimeOffset? OnSince { get; set; }
     public Run Real { get; set; } = new();
     public Run? Shadow { get; set; }
 }
@@ -99,12 +126,18 @@ public enum Truth { No, Yes, Unknown }
 /// <param name="Because">Why, as the end of a sentence with "weil".</param>
 /// <param name="Brief">Why, in a few words.</param>
 /// <param name="Until">When a warning that is behind it ends.</param>
-public sealed record Judged(HomeRule Rule, RuleTrack Track, Truth Start, string Because, string Brief, DateTimeOffset? Until);
+/// <param name="Began">It began at this very moment.</param>
+/// <param name="Waits">The blinds and shutters it waits for, when nothing else is missing.</param>
+public sealed record Judged(HomeRule Rule, RuleTrack Track, Truth Start, string Because, string Brief, DateTimeOffset? Until, bool Began = false, IReadOnlyList<string>? Waits = null);
 
 public enum DecisionLevel { None, Base, Comfort, Paused, Hand, Protection, Locked }
 
 /// <summary>What a device shall do, and why. Without a goal it is left alone.</summary>
-public sealed record Decision(DecisionLevel Level, Goal? Goal, string Why, Judged? By = null, DateTimeOffset? Until = null);
+public sealed record Decision(DecisionLevel Level, Goal? Goal, string Why, Judged? By = null, DateTimeOffset? Until = null)
+{
+    /// <summary>The same as something that only would happen.</summary>
+    public string Would { get; init; } = Goal is null ? Why : "Wäre " + Words.Low(Why);
+}
 
 /// <param name="Send">To be sent now; null: nothing to do.</param>
 /// <param name="First">The first try, not a repetition.</param>
@@ -123,6 +156,8 @@ public static class RuleEngine
     /// <summary>A motor's own idea of "all the way up" may be a few percent off.</summary>
     public const int Near = 4;
     private const int NearSlats = 10;
+    /// <summary>From here on down it gives shade.</summary>
+    private const int Shade = 50;
 
     private const int ComfortTries = 3;
 
@@ -132,11 +167,12 @@ public static class RuleEngine
     /// <summary>Looks at the conditions of every rule that covers the device and brings its tracks up to date.</summary>
     public static IReadOnlyList<Judged> Judge(RuleDevice device, IEnumerable<HomeRule> rules, DeviceMemory memory, DateTimeOffset now, TimeZoneInfo zone)
     {
+        memory.OnSince = device.State.On switch { true => memory.OnSince ?? now, false => null, _ => memory.OnSince };
         var judged = new List<Judged>();
         foreach (var rule in rules.Where(r => r.Mode != RuleMode.Off && r.Covers(device)))
         {
             if (!memory.Rules.TryGetValue(rule.Id, out var track)) memory.Rules[rule.Id] = track = new RuleTrack();
-            judged.Add(Judge(device, rule, track, now, zone));
+            judged.Add(Judge(device, rule, track, memory.OnSince, now, zone));
         }
 
         foreach (var gone in memory.Rules.Keys.Where(id => judged.All(j => j.Rule.Id != id)).ToList()) memory.Rules.Remove(gone);
@@ -145,15 +181,18 @@ public static class RuleEngine
 
     private sealed record Check(RuleCondition Condition, Truth Start, Truth Hold, string Because, string Brief, DateTimeOffset? Until = null);
 
-    private static Judged Judge(RuleDevice device, HomeRule rule, RuleTrack track, DateTimeOffset now, TimeZoneInfo zone)
+    private static Judged Judge(RuleDevice device, HomeRule rule, RuleTrack track, DateTimeOffset? onSince, DateTimeOffset now, TimeZoneInfo zone)
     {
         var spec = rule.Spec;
-        var checks = spec.When.Select(c => Look(c, spec, device, now, zone)).Select(c => c with { Start = Settle(c.Start), Hold = Settle(c.Hold) }).ToList();
+        // A rule that only observes lives in a house where the others that observe are at work.
+        var coming = rule.Mode == RuleMode.Active ? device.Coming : device.WouldCome;
+        var checks = spec.When.Select(c => InTheRoom(c, device, coming, onSince, now) ?? Settled(Look(c, device, now, zone))).ToList();
         var inTime = rule.Level == RuleLevel.Protection || spec.IsTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
         var start = inTime ? Together(checks, c => c.Start) : Truth.No;
         var hold = inTime ? Together(checks, c => c.Hold) : Truth.No;
 
         // Not known: everything stays as it is.
+        var before = track.ActiveSince;
         if (track.ActiveSince is null)
         {
             track.Since = start switch { Truth.Yes => track.Since ?? now, Truth.No => null, _ => track.Since };
@@ -162,16 +201,52 @@ public static class RuleEngine
         else
         {
             track.Releasing = hold switch { Truth.No => track.Releasing ?? now, Truth.Yes => null, _ => track.Releasing };
-            if (hold == Truth.No && now - track.Releasing >= TimeSpan.FromMinutes(spec.Release)) (track.ActiveSince, track.Releasing) = (null, null);
+            // Clouds and gusts come back, a time that is over does not: then there is nothing to wait for.
+            if (!inTime || hold == Truth.No && now - track.Releasing >= TimeSpan.FromMinutes(spec.Release)) (track.ActiveSince, track.Releasing) = (null, null);
         }
 
         var reasons = checks.Where(c => c.Condition.Must && c.Hold == Truth.Yes)
             .Concat(checks.Where(c => !c.Condition.Must && c.Start == Truth.Yes).Take(rule.Level == RuleLevel.Protection ? 2 : 1)).ToList();
         if (reasons.Count == 0) reasons = checks.Where(c => c.Hold == Truth.Yes && c.Condition.Release is not null).Take(1).ToList();
-        return new Judged(rule, track, start, Words.List(reasons.Select(r => r.Because)), string.Join(", ", reasons.Select(r => r.Brief).Distinct()), reasons.Max(r => r.Until));
+        var because = Words.List(reasons.Select(r => r.Because));
+        // It only waits for its end, and none of its conditions holds any more.
+        var brief = string.Join(", ", reasons.Select(r => r.Brief).Where(b => b.Length > 0).Distinct());
+        if (because.Length == 0 && track.Releasing is { } over) (because, brief) = ($"„{rule.Name}“ erst um {Ui.Moment(over + TimeSpan.FromMinutes(spec.Release))} endet", "endet gleich");
+        // Right after a start or in a short gap: it goes on as it was.
+        else if (because.Length == 0 && checks.Any(c => c.Hold == Truth.Unknown)) (because, brief) = ("gerade frische Werte fehlen", "frische Werte fehlen noch");
+        var waits = inTime && track.ActiveSince is null && coming.Count > 0 && start == Truth.No
+            && Together([.. checks.Select(c => c.Condition.Kind == ConditionKind.Shaded ? c with { Start = Truth.Yes } : c)], c => c.Start) == Truth.Yes;
+        return new Judged(rule, track, start, because, brief, reasons.Max(r => r.Until),
+            before is null && track.ActiveSince is not null, waits ? coming : null);
 
         // Without any fresh weather for long, protection assumes the worst and comfort nothing at all.
+        Check Settled(Check check) => check with { Start = Settle(check.Start), Hold = Settle(check.Hold) };
         Truth Settle(Truth truth) => truth != Truth.Unknown || device.Sky?.Blind != true ? truth : rule.Level == RuleLevel.Protection ? Truth.Yes : Truth.No;
+    }
+
+    /// <summary>The conditions that need no weather; null: it is another one.</summary>
+    private static Check? InTheRoom(RuleCondition condition, RuleDevice device, IReadOnlyList<string> coming, DateTimeOffset? onSince, DateTimeOffset now)
+    {
+        var warm = Ui.Whole(device.Indoor, "°C");
+        switch (condition.Kind)
+        {
+            case ConditionKind.Indoor:
+                return Measured(condition, device.Indoor, condition.Limit, condition.Release, $"es im Raum {warm} warm ist", $"Raum {warm}");
+            case ConditionKind.Chilly:
+                // The same turned around: the colder, the more.
+                return Measured(condition, -device.Indoor, -condition.Limit, -condition.Release, $"es im Raum nur {warm} warm ist", $"Raum {warm}");
+            case ConditionKind.Running:
+            {
+                var on = device.State.On switch { true => Truth.Yes, false => Truth.No, _ => Truth.Unknown };
+                var hours = (now - onSince)?.TotalHours;
+                return new Check(condition, on == Truth.Yes && !(hours >= condition.Limit) ? Truth.No : on, on, $"sie seit {Ui.Whole(hours, "Std.")} läuft", $"läuft seit {Ui.Whole(hours, "Std.")}");
+            }
+            case ConditionKind.Shaded:
+                // Once it runs it goes on, whatever the blinds do.
+                return new Check(condition, coming.Count == 0 ? Truth.Yes : Truth.No, Truth.Yes, "", "");
+            default:
+                return null;
+        }
     }
 
     private static Truth Together(IReadOnlyList<Check> checks, Func<Check, Truth> of)
@@ -183,7 +258,7 @@ public static class RuleEngine
         return must.Contains(Truth.No) || one == Truth.No ? Truth.No : must.Contains(Truth.Unknown) ? Truth.Unknown : one;
     }
 
-    private static Check Look(RuleCondition condition, RuleSpec spec, RuleDevice device, DateTimeOffset now, TimeZoneInfo zone)
+    private static Check Look(RuleCondition condition, RuleDevice device, DateTimeOffset now, TimeZoneInfo zone)
     {
         if (device.Sky is not { } sky) return new Check(condition, Truth.No, Truth.No, "", "");
         var blind = ("es zu lange keine frischen Wetterdaten gibt", "keine frischen Wetterdaten");
@@ -245,7 +320,9 @@ public static class RuleEngine
 
     private static Decision Decide(RuleDevice device, IReadOnlyList<Judged> rules, DeviceMemory memory, Run run, RuleSettings settings, DateTimeOffset now)
     {
-        if (device.LockedUntil > now) return new Decision(DecisionLevel.Locked, null, $"Gesperrt bis {Ui.Moment(device.LockedUntil)}. Nichts bewegt sich, auch nicht bei Wind.", null, device.LockedUntil);
+        var climate = device.Can.Power;
+        if (device.LockedUntil > now)
+            return new Decision(DecisionLevel.Locked, null, $"Gesperrt bis {Ui.Moment(device.LockedUntil)}. {(climate ? "nsgHome schaltet nichts." : "Nichts bewegt sich, auch nicht bei Wind.")}", null, device.LockedUntil);
 
         if (rules.FirstOrDefault(r => r.Rule.Level == RuleLevel.Protection && r.Track.ActiveSince is not null) is { } protection)
         {
@@ -258,9 +335,10 @@ public static class RuleEngine
         var hand = memory.HandAt + settings.HandPause;
         if (hand > now)
         {
-            // Whoever operates it takes over. Only a night still ends for a device the night rule had closed.
+            // Whoever operates it takes over. Only a night still ends for a device the night rule had closed, and an air conditioner a rule had
+            // switched on is not forgotten because somebody set another temperature.
             (run.Rest, run.Before) = (null, null);
-            if (run.Following is { Night: false }) run.Following = null;
+            if (run.Following is { Night: false } && !(climate && device.State.On != false)) run.Following = null;
             return new Decision(DecisionLevel.Hand, null, $"Von Hand bedient. Die Automatik macht um {Ui.Moment(hand)} weiter.", null, hand);
         }
 
@@ -268,34 +346,64 @@ public static class RuleEngine
             return new Decision(DecisionLevel.Paused, null, settings.PausedUntil.Value.Year > 9000 ? "Die Automatik ist pausiert." : $"Die Automatik ist bis {Ui.Moment(settings.PausedUntil)} pausiert.", null, settings.PausedUntil);
 
         string? refused = null;
-        if (rules.FirstOrDefault(r => r.Rule.Level == RuleLevel.Comfort && r.Track.ActiveSince is not null) is { } comfort)
+        if (rules.Select(r => (Judged: r, Goal: r.Rule.Level == RuleLevel.Comfort && r.Track.ActiveSince is not null ? Fit(r.Rule.Spec.Goal, device.Can) : null)).FirstOrDefault(r => r.Goal is not null)
+            is { Goal: { } goal, Judged: var comfort })
         {
             var spec = comfort.Rule.Spec;
-            var goal = Fit(new Goal(spec.Position, spec.Slats), device.Can);
             var going = run.Following?.RuleId == comfort.Rule.Id && run.Goal == goal;
-            refused = goal.Position == 0 ? null : Refusal(device, rules, going);
+            refused = goal.Position is null or 0 ? null : Refusal(device, rules, going);
             if (refused is null)
             {
-                if (run.Following is null) run.Before = device.State.Position;
+                if (run.Following is null) run.Before = Now(device);
                 run.Following = new Following(comfort.Rule.Id, spec.Back, spec.IsNight);
                 run.Rest = null;
                 // Nobody wants the motor to start at two in the morning because a pause is over.
                 if (spec.IsNight && (hand > comfort.Track.ActiveSince || settings.PausedUntil > comfort.Track.ActiveSince))
                     return new Decision(DecisionLevel.Hand, null, "Bleibt diese Nacht, wie es ist: Am Abend war die Automatik pausiert.", comfort);
-                return new Decision(DecisionLevel.Comfort, goal, $"{Words.Place(goal.Position)}, weil {comfort.Because}.", comfort);
+                var comes = new Decision(DecisionLevel.Comfort, goal, $"{Words.Of(goal)}, weil {comfort.Because}.", comfort);
+                return goal.On == true ? comes with { Would = $"Würde {Words.Doing(goal)}, weil {comfort.Because}." } : comes;
             }
         }
 
         if (run.Following is { } over && refused is null)
         {
-            run.Rest = new Goal(device.Kind != DeviceKind.Blind && over.Back == BackTo.Before ? run.Before ?? 0 : 0);
+            run.Rest = (device.Kind != DeviceKind.Blind && over.Back == BackTo.Before ? run.Before : null) ?? (climate ? Goal.Off : new Goal(0));
             (run.Following, run.Before) = (null, null);
         }
 
-        if (device.Kind == DeviceKind.Blind && rules.Any(r => r.Rule.Level == RuleLevel.Comfort)) return new Decision(DecisionLevel.Base, new Goal(0), refused ?? "Oben, weil keine Regel etwas anderes verlangt.");
+        if (device.Kind == DeviceKind.Blind && !climate && rules.Any(r => r.Rule.Level == RuleLevel.Comfort)) return new Decision(DecisionLevel.Base, new Goal(0), refused ?? "Oben, weil keine Regel etwas anderes verlangt.");
         if (rules.Count == 0 && run.Rest is null) return new Decision(DecisionLevel.None, null, "");
-        return new Decision(DecisionLevel.Base, run.Rest, refused ?? (run.Rest is { } rest ? $"{Words.Place(rest.Position)}, weil keine Regel etwas anderes verlangt." : "Keine Regel verlangt gerade etwas."));
+        var idle = climate ? Soon(rules) : null;
+        return new Decision(DecisionLevel.Base, run.Rest, refused ?? (run.Rest is { } rest ? $"{Words.Of(rest)}, weil keine Regel etwas anderes verlangt." + (idle is null ? "" : " " + idle) : idle ?? "Keine Regel verlangt gerade etwas."));
     }
+
+    /// <summary>What an air conditioner is waiting for, when a rule is about to begin.</summary>
+    private static string? Soon(IReadOnlyList<Judged> rules)
+    {
+        foreach (var r in rules.Where(r => r.Track.ActiveSince is null && r.Rule.Spec.Goal is not null))
+        {
+            if (r.Waits is { } names) return $"„{r.Rule.Name}“ wartet auf Schatten: {Words.List(names)} {(names.Count > 1 ? "sollen" : "soll")} zuerst herunter.";
+            if (r.Track.Since is { } since) return $"„{r.Rule.Name}“ beginnt gegen {Ui.Moment(since + TimeSpan.FromMinutes(r.Rule.Spec.After))}, wenn es so bleibt.";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A rule is about to bring the device down, or it is on its way. Not when something holds it up (protection, a hand, a lock, a pause) or when it
+    /// does not react: nobody shall sit in the heat waiting for shade that does not come.
+    /// </summary>
+    public static bool IsComing(RuleDevice device, IReadOnlyList<Judged> rules, Decision decision, Run run)
+    {
+        if (!device.Ready || device.State.Position is not { } position) return false;
+        if (decision is { Level: DecisionLevel.Comfort, Goal.Position: { } goal }) return goal >= Shade && position < goal - Near && !run.Settled;
+        return decision.Level == DecisionLevel.Base && Refusal(device, rules, false) is null
+            && rules.Any(r => r.Rule is { Level: RuleLevel.Comfort, Spec.Position: >= Shade } && r.Track is { ActiveSince: null, Since: not null } && position < r.Rule.Spec.Position - Near);
+    }
+
+    private static Goal? Now(RuleDevice device) => device.Can.Power
+        ? device.State.On == true ? new Goal((int?)null) { On = true, Mode = device.State.Mode, Target = device.State.Target, Fan = device.State.Fan } : Goal.Off
+        : device.State.Position is { } position ? new Goal(position) : null;
 
     /// <summary>Why a device must not come down by itself; null when it may.</summary>
     /// <param name="going">It is already down for this rule: a gap in the weather data does not bring it up at once.</param>
@@ -309,9 +417,17 @@ public static class RuleEngine
         return wind.Any(r => r.Start == Truth.Yes) ? $"Oben, weil {wind.First(r => r.Start == Truth.Yes).Because}." : "Oben, weil gerade frische Wetterdaten fehlen.";
     }
 
-    /// <summary>The goal as far as the device can do it.</summary>
-    private static Goal Fit(Goal goal, DeviceFeatures can)
+    /// <summary>The goal as far as the device can do it; null when it cannot at all.</summary>
+    private static Goal? Fit(Goal? goal, DeviceFeatures can)
     {
+        if (goal is null or { On: false }) return goal;
+        if (goal.On == true)
+        {
+            // Better nothing than heating where it should cool.
+            if (goal.Mode is { } mode && !can.Modes.Contains(mode)) return null;
+            return goal with { Target = goal.Target is { } target && can.Target is { } range ? Math.Clamp(target, range.Min, range.Max) : null, Fan = goal.Fan is { } fan && can.Fans.Contains(fan) ? fan : null };
+        }
+
         var position = can.Position || goal.Position is 0 or 100 ? goal.Position : goal.Position >= 50 ? 100 : 0;
         return new Goal(position, can.Slats && position > 0 ? goal.Slats : null);
     }
@@ -363,11 +479,22 @@ public static class RuleEngine
         return new Step(decision, goal, run.Tries == 1, trouble);
     }
 
+    /// <summary>Whether somebody can see that it is not what it should be. The slats do not count: motors only guess their angle.</summary>
+    public static bool IsElsewhere(RuleDevice device, Goal goal) => IsAt(device, goal with { Slats = null }) == false;
+
     /// <summary>Whether the device is where it shall be; null when it does not say.</summary>
     private static bool? IsAt(RuleDevice device, Goal goal)
     {
+        if (goal.On is { } on)
+        {
+            if (device.State.On is not { } runs) return null;
+            return runs == on && (!on || Same(goal.Mode, device.State.Mode) && Same(goal.Target, device.State.Target) && Same(goal.Fan, device.State.Fan));
+        }
+
         if (device.State.Position is not { } position) return null;
-        if (Math.Abs(position - goal.Position) > Near) return false;
+        if (Math.Abs(position - (goal.Position ?? position)) > Near) return false;
         return goal.Slats is not { } slats || device.State.Slats is not { } now || Math.Abs(now - slats) <= NearSlats;
+
+        static bool Same<T>(T? wanted, T? now) where T : struct => wanted is null || now is null || wanted.Equals(now);
     }
 }

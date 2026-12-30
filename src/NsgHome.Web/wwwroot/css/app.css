@@ -61,4 +61,8 @@
 .nsh-condition__more { display: grid; gap: var(--mat-space-2); padding-top: var(--mat-space-3); }
 .nsh-condition:has(option[value="Off"]:checked) .nsh-condition__more { display: none; }
 .nsh-rule-form:has(input[value="Protection"]:checked) .nsh-only-comfort, .nsh-rule-form:has(input[value="Comfort"]:checked) .nsh-only-protection { display: none; }
+.nsh-rule-form:has([name="Input.Act"]:is([value="Off"], [value="Nothing"]):checked) .nsh-only-on { display: none; }
+.nsh-rule-form:has([name="Input.Act"][value="Nothing"]:checked) .nsh-only-switching { display: none; }
+.nsh-rule-form:has(#ac-mode option:is([value="Dry"], [value="Fan"]):checked) .nsh-only-target { display: none; }
+.nsh-group { margin: 0; font-size: var(--mat-fs-md); color: var(--mat-text-muted); }
 .nsh-review + .nsh-review { padding-top: var(--mat-space-4); border-top: 1px solid var(--mat-border); }

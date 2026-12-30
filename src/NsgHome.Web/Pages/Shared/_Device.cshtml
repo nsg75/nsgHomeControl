@@ -20,7 +20,7 @@
             <span class="mat-muted" data-climate>@Model.Now.Climate</span>
             <span class="mat-muted" data-note>@Model.Now.Note</span>
         </div>
-        @if (can.UpDown || can.Position)
+        @if (can.UpDown || can.Position || can.Power)
         {
             <div class="nsh-why" data-rules hidden>
                 <p class="mat-m-0" data-why></p>

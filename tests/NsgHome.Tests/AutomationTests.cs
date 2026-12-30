@@ -215,7 +215,7 @@ public class AutomationTests
         Assert.StartsWith("Gesperrt bis ", await HomeBrowser.ProblemAsync(await admin.CommandAsync($"/home/devices/{id}", new { position = 0 })));
         Assert.Equal("Gesperrt und nicht gefahren: Büro Tür.", await HomeBrowser.ProblemAsync(await admin.CommandAsync("/home/blinds/up", null)));
         Assert.Equal("k2", Orders(app)[1].Devices.Single().DeviceKey);
-        Assert.Contains("Dort bewegt sich nichts, auch nicht bei Wind.", await admin.GetAsync("/"));
+        Assert.Contains("Dort bewegt nsgHome nichts, auch nicht bei Wind.", await admin.GetAsync("/"));
 
         await admin.PostAsync($"/Admin/Devices/Edit/{id}", new() { ["LockHours"] = "0" });
         await HomeApp.UntilAsync(() => Task.FromResult(Orders(app).Any(o => o.Devices.Any(d => d.DeviceKey == "k1"))));
@@ -243,6 +243,7 @@ public class AutomationTests
         {
             ["Input.Name"] = form.Name ?? "", ["Input.Level"] = $"{form.Level}", ["Input.Mode"] = $"{form.Mode}", ["Input.Position"] = $"{form.Position}", ["Input.Slats"] = $"{form.Slats}",
             ["Input.After"] = $"{form.After}", ["Input.Release"] = $"{form.Release}", ["Input.Back"] = $"{form.Back}", ["Input.From"] = $"{form.From:HH:mm}", ["Input.To"] = $"{form.To:HH:mm}",
+            ["Input.Climate"] = $"{form.Climate}", ["Input.Act"] = $"{form.Act}", ["Input.AcMode"] = $"{form.AcMode}", ["Input.Target"] = $"{form.Target}", ["Input.Fan"] = $"{form.Fan}", ["Input.Tell"] = $"{form.Tell}",
         };
         for (var i = 0; i < form.When.Count; i++)
         {
@@ -268,7 +269,7 @@ public class RulePageTests
         await using var app = new HomeApp();
         await app.AddSystemAsync();
         var admin = await app.SignInAsync();
-        foreach (var template in RuleTemplates.All.Where(t => t.Id != "own"))
+        foreach (var template in RuleTemplates.All.Where(t => !t.Spec.IsClimate && t.Id != "own"))
         {
             var page = await admin.GetAsync($"/Admin/Rules/Edit?template={template.Id}");
             Assert.Contains($"value=\"{template.Name}\"", page);

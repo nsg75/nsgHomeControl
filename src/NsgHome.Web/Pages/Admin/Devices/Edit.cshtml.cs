@@ -24,7 +24,9 @@ public sealed class EditModel(AppDbContext db, HomeState state) : PageModel
     public List<Place> Places { get; private set; } = [];
     public DeviceFeatures Can => HomeJson.Read<DeviceFeatures>(Device.Features);
     /// <summary>Goes up and down, so rules can drive it.</summary>
-    public bool Drives => Can.UpDown || Can.Position;
+    public bool Drives => !Can.Power && (Can.UpDown || Can.Position);
+    /// <summary>Rules can do something with it.</summary>
+    public bool Obeys => Drives || Can.Power;
     public DateTime? LockedUntilUtc => Device.LockedUntilUtc > DateTime.UtcNow ? Device.LockedUntilUtc : null;
     public DateTime? LastSeenUtc => state.Device(Device.Id)?.AtUtc ?? Device.StateUtc;
 
@@ -44,18 +46,15 @@ public sealed class EditModel(AppDbContext db, HomeState state) : PageModel
         if (RoomId is { } room && Places.All(p => p.Rooms.All(r => r.Id != room))) ModelState.AddModelError(nameof(RoomId), "Diesen Raum gibt es nicht mehr.");
         if (Drives && Facing is < 0 or > 359) ModelState.AddModelError(nameof(Facing), "Diese Himmelsrichtung gibt es nicht.");
         if (Drives && WindLimit is < 10 or > 150) ModelState.AddModelError(nameof(WindLimit), "Der Windgrenzwert muss zwischen 10 und 150 km/h liegen.");
-        if (Drives && LockHours is < 0 or > 168) ModelState.AddModelError(nameof(LockHours), "Länger als eine Woche lässt sich ein Gerät nicht sperren.");
+        if (Obeys && LockHours is < 0 or > 168) ModelState.AddModelError(nameof(LockHours), "Länger als eine Woche lässt sich ein Gerät nicht sperren.");
         if (!ModelState.IsValid) return Page();
 
         Device.OwnName = name == Device.VendorName ? null : name;
         Device.OwnKind = Kind;
         Device.RoomId = RoomId;
         Device.Hidden = Hidden;
-        if (Drives)
-        {
-            (Device.Facing, Device.WindLimit, Device.NeverDown) = (Facing, WindLimit, NeverDown);
-            if (LockHours is { } hours) Device.LockedUntilUtc = hours == 0 ? null : DateTime.UtcNow.AddHours(hours);
-        }
+        if (Drives) (Device.Facing, Device.WindLimit, Device.NeverDown) = (Facing, WindLimit, NeverDown);
+        if (Obeys && LockHours is { } hours) Device.LockedUntilUtc = hours == 0 ? null : DateTime.UtcNow.AddHours(hours);
 
         await db.SaveChangesAsync(ct);
         state.Signal();

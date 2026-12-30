@@ -27,10 +27,11 @@ public static class RuleReview
 
     /// <summary>
     /// Lets the rules run through weather that is over, with the same engine as the real ones. The device starts at the top, obeys at once and
-    /// nobody touches it. Official warnings of the past are not known.
+    /// nobody touches it. Official warnings of the past are not known, and how warm the room was neither: such a condition counts as met.
     /// </summary>
-    public static DeviceReview Run(RuleDevice device, IReadOnlyList<HomeRule> rules, IReadOnlyList<PastHour> hours, double latitude, double longitude, TimeZoneInfo zone)
+    public static DeviceReview Run(RuleDevice device, IReadOnlyList<HomeRule> all, IReadOnlyList<PastHour> hours, double latitude, double longitude, TimeZoneInfo zone)
     {
+        var rules = all.Select(r => r with { Spec = r.Spec with { When = [.. r.Spec.When.Where(c => c.Kind != ConditionKind.Indoor)] } }).ToList();
         var state = new DeviceState { Position = 0, Slats = 0 };
         var memory = new DeviceMemory();
         var settings = new RuleSettings(TimeSpan.Zero, null, zone);
@@ -63,7 +64,7 @@ public static class RuleReview
                 if (state.Position > 0) down += Pace;
                 if (step.Send is not { } goal) continue;
                 if (goal.Position > state.Position) downs++;
-                state = new DeviceState { Position = goal.Position, Slats = goal.Slats };
+                state = goal.Applied(state);
                 events.Add(new ReviewEvent(now, goal, step.Decision.By?.Rule.Name ?? memory.Real.Name, step.Decision.By?.Brief ?? "Vorbei"));
             }
         }

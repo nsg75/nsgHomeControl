@@ -85,25 +85,40 @@ public static class Words
     /// <summary>The state in one line for the overview.</summary>
     public static string State(DeviceFeatures can, DeviceState state)
     {
-        if (can.Power)
-        {
-            if (state.On is not { } on) return "Zustand unbekannt";
-            if (!on) return "Aus";
-            var target = state.Target is { } t ? $" auf {t} °C" : "";
-            return state.Mode switch
-            {
-                AcMode.Cool => "Kühlt" + target, AcMode.Heat => "Heizt" + target, AcMode.Dry => "Trocknet", AcMode.Fan => "Lüftet",
-                AcMode.Auto => "Automatik" + (state.Target is { } a ? $", {a} °C" : ""), _ => "Ein",
-            };
-        }
+        if (can.Power) return Climate(state.On, state.Mode, state.Target);
 
         if (!can.UpDown && !can.Position) return "";
         var place = state.Position switch { null => can.Reports ? "Position unbekannt" : "Meldet keine Position", var p => Place(p.Value) };
         return can.Slats && state.Slats is { } slats && state.Position is > 0 ? $"{place}, Lamellen {slats} %" : place;
     }
 
+    private static string Climate(bool? on, AcMode? mode, int? target)
+    {
+        if (on is null) return "Zustand unbekannt";
+        if (on == false) return "Aus";
+        var to = target is { } t ? $" auf {t} °C" : "";
+        return mode switch
+        {
+            AcMode.Cool => "Kühlt" + to, AcMode.Heat => "Heizt" + to, AcMode.Dry => "Trocknet", AcMode.Fan => "Lüftet",
+            AcMode.Auto => "Automatik" + (target is { } a ? $", {a} °C" : ""), _ => "Ein",
+        };
+    }
+
     /// <summary>Where something is: "Oben", "Unten", "70 % unten".</summary>
     public static string Place(int position) => position switch { 0 => "Oben", 100 => "Unten", _ => $"{position} % unten" };
+
+    /// <summary>What something shall be, in the words of <see cref="State"/>: "Unten", "Kühlt auf 24 °C", "Aus".</summary>
+    public static string Of(Rules.Goal goal) => goal.Position is { } position ? Place(position) : Climate(goal.On, goal.Mode, goal.Target);
+
+    /// <summary>What an air conditioner would do: "auf 24 °C kühlen".</summary>
+    public static string Doing(Rules.Goal goal)
+    {
+        var target = goal.Target is { } t ? $"auf {t} °C " : "";
+        return goal.Mode switch { AcMode.Cool => target + "kühlen", AcMode.Heat => target + "heizen", AcMode.Dry => "trocknen", AcMode.Fan => "lüften", _ => "laufen" };
+    }
+
+    /// <summary>A sentence that goes on after another word.</summary>
+    public static string Low(string sentence) => sentence.Length == 0 ? sentence : char.ToLower(sentence[0], Infrastructure.Ui.De) + sentence[1..];
 
     /// <summary>"a", "a und b", "a, b und c".</summary>
     public static string List(IEnumerable<string> parts)

@@ -10,11 +10,11 @@ Jalousien, Rollläden und Klimaanlage an einer Stelle bedienen. Eine App für Ma
 - **Toshiba-Klimaanlagen**: ein und aus, Betriebsart, Zieltemperatur, Lüfter, Luftrichtung, Raum- und Außentemperatur.
 - **Demo-System** zum Ausprobieren, ohne dass sich zu Hause etwas bewegt.
 - **Alle Jalousien hoch** mit einem Knopf, zum Beispiel vor einem Sturm. Er fährt auch ausgeblendete Jalousien, aber keine Rollläden.
-- **Regeln**: Windschutz, Sonne und Hitze, Nacht oder eigene. Mehr dazu unten.
+- **Regeln**: Windschutz, Sonne und Hitze, Nacht, Klimaanlage oder eigene. Mehr dazu unten.
 - **Verlauf**: was wann warum passiert ist und ob es bestätigt wurde, auch Bedienung am Wandschalter. Einträge werden nach 90 Tagen gelöscht (einstellbar).
 - **Zwei Rollen**: Administratoren richten ein, Benutzer bedienen und sehen den Verlauf ohne Namen.
 
-Noch nicht: Gruppen, Szenen und Regeln für die Klimaanlage.
+Noch nicht: Gruppen und Szenen.
 
 ## Regeln
 
@@ -25,8 +25,8 @@ Jede Regel verlangt einen Zustand, und die höchste Stufe gewinnt:
 | 1. Gesperrt | nichts bewegt sich, auch nicht bei Wind; endet von selbst (am Gerät einzustellen) |
 | 2. Schutz | fährt ganz hoch und geht vor Bedienung von Hand |
 | 3. Hand | nach Bedienung in der App oder am Wandschalter pausieren die Komfortregeln 4 Stunden (einstellbar) |
-| 4. Komfort | Sonne, Hitze, Nacht |
-| 5. Grundzustand | Jalousien oben, Rollläden oben oder wie vor der Regel |
+| 4. Komfort | Sonne, Hitze, Nacht, Klimaanlage |
+| 5. Grundzustand | Jalousien oben, Rollläden oben oder wie vor der Regel, Klimaanlage aus oder wie vor der Regel |
 
 - Neue Regeln **beobachten** nur: Sie schreiben in den Verlauf, was sie getan hätten, bis du sie auf „Aktiv“ stellst.
 - Der **Rückblick** rechnet eine Regel mit dem Wetter der letzten Wochen oder des letzten Sommers durch, auch bevor sie gespeichert ist. Frühere
@@ -35,6 +35,18 @@ Jede Regel verlangt einen Zustand, und die höchste Stufe gewinnt:
 - Ohne aktiven Windschutz und ohne frische Wetterdaten fährt keine Jalousie von selbst herunter. Fehlen die Wetterdaten eine Stunde lang, fährt
   der Schutz hoch.
 - **Nachrichten** in MatOS und per Mail kommen, wenn der Schutz auslöst, ein Gerät nicht reagiert oder ein System länger nicht erreichbar ist.
+  Auf Wunsch meldet sich auch eine einzelne Regel, wenn sie beginnt.
+
+### Klimaanlage
+
+- **Erst beschatten, dann kühlen**: kühlt, wenn es im Raum zu warm bleibt. Will eine Regel dort gerade eine Jalousie oder einen Rollladen
+  herunterfahren, wartet sie darauf. Darf nichts herunter, zum Beispiel wegen Wind, kühlt sie auch ohne Schatten.
+- **Klima vergessen**: Nachricht, wenn die Klimaanlage ungewöhnlich lange läuft. Auf Wunsch schaltet die Regel sie aus.
+- **Eigene**: zum Beispiel vorheizen, wenn es im Raum zu kühl ist.
+- Beschattung und Klimaanlage gehören zusammen, wenn beide Geräte **im selben Raum** eingetragen sind.
+- Die Raumtemperatur misst die Klimaanlage. Ihr Fühler sitzt meist unter der Decke, dort ist es etwas wärmer. Auch Regeln für Jalousien
+  und Rollläden im selben Raum können sie verwenden.
+- Einen Rückblick gibt es für die Klimaanlage nicht, weil frühere Raumtemperaturen fehlen. Lass die Regel stattdessen einige Tage beobachten.
 
 **Grenze:** Ohne Windsensor kennt nsgHome nur Messwerte der nächsten Station, Vorhersage und Warnungen. Eine plötzliche Böe an deiner Fassade
 erkennt es nicht, und ohne Internet kann es nichts bewegen.

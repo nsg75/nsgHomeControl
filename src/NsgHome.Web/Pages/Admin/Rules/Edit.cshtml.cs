@@ -30,8 +30,8 @@ public sealed class EditModel(AppDbContext db, HomeState state, PastWeather past
         if (Rule?.Read() is { } rule) Input = RuleForm.Of(rule.Name, rule.Level, rule.Mode, rule.Spec);
         else
         {
-            var chosen = RuleTemplates.All.FirstOrDefault(t => t.Id == template) ?? RuleTemplates.All[^1];
-            Input = RuleForm.Of(chosen.Id == "own" ? null : chosen.Name, chosen.Level, RuleMode.Observe, chosen.Spec);
+            var chosen = RuleTemplates.All.FirstOrDefault(t => t.Id == template) ?? RuleTemplates.All.First(t => t.Id == "own");
+            Input = RuleForm.Of(chosen.Id is "own" or "ac-own" ? null : chosen.Name, chosen.Level, RuleMode.Observe, chosen.Spec);
         }
 
         return Page();
@@ -48,12 +48,12 @@ public sealed class EditModel(AppDbContext db, HomeState state, PastWeather past
             db.Rules.Add(rule);
         }
 
-        (rule.Name, rule.Level, rule.Mode, rule.Spec) = (Input.Name!.Trim(), Input.Level, Input.Mode, HomeJson.Write(spec));
+        (rule.Name, rule.Level, rule.Mode, rule.Spec) = (Input.Name!.Trim(), spec.IsClimate ? RuleLevel.Comfort : Input.Level, Input.Mode, HomeJson.Write(spec));
         await db.SaveChangesAsync(ct);
         state.Signal();
         TempData["Message"] = $"„{rule.Name}“ ist gespeichert. " + rule.Mode switch
         {
-            RuleMode.Active => "Die Regel ist aktiv und bewegt die Geräte.",
+            RuleMode.Active => spec.IsClimate ? "Die Regel ist aktiv." : "Die Regel ist aktiv und bewegt die Geräte.",
             RuleMode.Observe => "Sie beobachtet nur: Was sie tun würde, steht in der Übersicht und im Verlauf.",
             _ => "Sie ist ausgeschaltet.",
         };
@@ -65,6 +65,7 @@ public sealed class EditModel(AppDbContext db, HomeState state, PastWeather past
     {
         if (!await LoadAsync(id, ct)) return NotFound();
         if (Check() is not { } spec) return Page();
+        if (spec.IsClimate) return Page();
         var places = await db.Places.AsNoTracking().ToDictionaryAsync(p => p.Id, ct);
         if (places.Count == 0)
         {
@@ -104,6 +105,7 @@ public sealed class EditModel(AppDbContext db, HomeState state, PastWeather past
         }
 
         if (reviews.Count == 0 && notes.Count == 0) ReviewProblem = "Die Regel gilt gerade für kein Gerät, das nsgHome fahren kann.";
+        if (spec.When.Any(c => c.Kind == ConditionKind.Indoor)) notes.Add("Wie warm es früher im Raum war, weiß nsgHome nicht. Der Rückblick rechnet so, als wäre diese Bedingung immer erfüllt gewesen.");
         notes.AddRange(RuleWords.Gaps([.. rules.Select(r => r with { Mode = RuleMode.Active })], Devices, places.Count).Where(g => !g.StartsWith("Die Regel", StringComparison.Ordinal)));
         (Reviews, ReviewNotes) = (reviews, notes);
         return Page();

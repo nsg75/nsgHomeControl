@@ -7,12 +7,13 @@ namespace NsgHome.Connectors.Demo;
 /// app and to develop it without anything moving at home.
 /// </summary>
 /// <param name="step">How often the simulation goes on; a blind moves five percent per step.</param>
-public sealed class DemoConnector(TimeSpan? step = null) : IConnector
+/// <param name="drift">How long the room takes for one degree: cooler while the air conditioner cools, and warm again without it.</param>
+public sealed class DemoConnector(TimeSpan? step = null, TimeSpan? drift = null) : IConnector
 {
     public static readonly ConnectorType Type = new("demo", "Demo", "play", "Erfundene Geräte zum Ausprobieren. Zu Hause bewegt sich nichts.",
         "Das Demo-System braucht keine Zugangsdaten.", [], _ => new DemoConnector());
 
-    private const int Speed = 5;
+    private const int Speed = 5, Warm = 27;
 
     private static readonly DeviceFeatures Blind = new() { UpDown = true, Position = true, Stop = true, Slats = true };
     private static readonly DeviceFeatures Shutter = new() { UpDown = true, Position = true, Stop = true };
@@ -33,7 +34,7 @@ public sealed class DemoConnector(TimeSpan? step = null) : IConnector
         public string? OrderId { get; set; }
     }
 
-    private readonly TimeSpan _step = step ?? TimeSpan.FromMilliseconds(700);
+    private readonly TimeSpan _step = step ?? TimeSpan.FromMilliseconds(700), _drift = drift ?? TimeSpan.FromMinutes(2);
     private readonly Lock _gate = new();
     private readonly SemaphoreSlim _wake = new(0);
     private readonly List<Reading> _ready = [];
@@ -43,7 +44,7 @@ public sealed class DemoConnector(TimeSpan? step = null) : IConnector
         new FoundDevice("demo-2", "Jalousie Küche", DeviceKind.Blind, "Demo", Blind, new DeviceState { Position = 100, Slats = 50 }, true),
         new FoundDevice("demo-3", "Rollladen Schlafzimmer", DeviceKind.Shutter, "Demo", Shutter, new DeviceState { Position = 40 }, true),
         new FoundDevice("demo-4", "Klimaanlage Schlafzimmer", DeviceKind.AirConditioner, "Demo", Air,
-            new DeviceState { On = false, Mode = AcMode.Cool, Target = 22, Fan = FanLevel.Auto, Air = AirFlow.Still, Indoor = 24, Outdoor = 27 }, true),
+            new DeviceState { On = false, Mode = AcMode.Cool, Target = 22, Fan = FanLevel.Auto, Air = AirFlow.Still, Indoor = Warm, Outdoor = 29 }, true),
     }.ToDictionary(d => d.Key, d => new Thing(d));
 
     public Task<IReadOnlyList<FoundDevice>> ConnectAsync(CancellationToken ct)
@@ -55,7 +56,8 @@ public sealed class DemoConnector(TimeSpan? step = null) : IConnector
         {
             bool idle;
             lock (_gate) idle = _ready.Count == 0 && _things.Values.All(t => t.Goal is null);
-            if (idle) await _wake.WaitAsync(ct);
+            var drifts = false;
+            if (idle) drifts = !await _wake.WaitAsync(_drift, ct);
             else await Task.Delay(_step, ct);
 
             List<Reading> readings;
@@ -64,6 +66,7 @@ public sealed class DemoConnector(TimeSpan? step = null) : IConnector
                 readings = [.. _ready];
                 _ready.Clear();
                 foreach (var thing in _things.Values.Where(t => t.Goal is not null)) Move(thing, readings);
+                if (drifts) foreach (var thing in _things.Values.Where(t => t.State.Indoor is not null)) Drift(thing, readings);
             }
 
             foreach (var reading in readings) yield return reading;
@@ -87,6 +90,15 @@ public sealed class DemoConnector(TimeSpan? step = null) : IConnector
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    private static void Drift(Thing thing, List<Reading> readings)
+    {
+        var now = thing.State;
+        var goal = now is { On: true, Mode: AcMode.Cool or AcMode.Heat or AcMode.Auto, Target: { } target } ? target : Warm;
+        if (now.Indoor == goal) return;
+        thing.State = now with { Indoor = now.Indoor + Math.Sign(goal - now.Indoor!.Value) };
+        readings.Add(new StateReading(thing.Device.Key, thing.State, true));
+    }
 
     /// <summary>One step towards what the device was told; the last one ends the order.</summary>
     private void Move(Thing thing, List<Reading> readings)

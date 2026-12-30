@@ -4,7 +4,7 @@ x-matos:
   id: nsghome
   name: nsgHome
   tagline: Zuhause bedienen
-  description: Jalousien, Rollläden und Klimaanlage an einer Stelle bedienen, mit Wetter und amtlichen Warnungen. Regeln fahren Jalousien bei Wind hoch und beschatten bei Sonne und Hitze. Angebunden sind TaHoma (Somfy) und Toshiba, dazu ein Demo-System zum Ausprobieren.
+  description: Jalousien, Rollläden und Klimaanlage an einer Stelle bedienen, mit Wetter und amtlichen Warnungen. Regeln fahren Jalousien bei Wind hoch und beschatten bei Sonne und Hitze, die Klimaanlage kühlt erst danach. Angebunden sind TaHoma (Somfy) und Toshiba, dazu ein Demo-System zum Ausprobieren.
   category: Tools
   role: app
   state: beta

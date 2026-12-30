@@ -28,6 +28,13 @@ public sealed class RuleForm
     public List<ConditionForm> When { get; set; } = [];
     public int? Position { get; set; }
     public int? Slats { get; set; }
+    /// <summary>For air conditioners; then what follows counts instead of the height.</summary>
+    public bool Climate { get; set; }
+    public ClimateAct Act { get; set; }
+    public AcMode? AcMode { get; set; }
+    public int? Target { get; set; }
+    public FanLevel? Fan { get; set; }
+    public bool Tell { get; set; }
     public int? After { get; set; }
     public int? Release { get; set; }
     public BackTo Back { get; set; }
@@ -41,8 +48,9 @@ public sealed class RuleForm
     public static RuleForm Of(string? name, RuleLevel level, RuleMode mode, RuleSpec spec) => new()
     {
         Name = name, Level = level, Mode = mode, Position = spec.Position, Slats = spec.Slats, After = spec.After, Release = spec.Release, Back = spec.Back,
+        Climate = spec.IsClimate, Act = spec.Climate?.Act ?? ClimateAct.On, AcMode = spec.Climate?.Mode, Target = spec.Climate?.Target, Fan = spec.Climate?.Fan, Tell = spec.Tell,
         Kinds = [.. spec.Kinds], Devices = [.. spec.Devices], From = spec.From, To = spec.To, Days = [.. spec.Days], Months = [.. spec.Months],
-        When = [.. Enum.GetValues<ConditionKind>().Select(kind => spec.When.FirstOrDefault(c => c.Kind == kind) is not { } c ? Fresh(kind) : new ConditionForm
+        When = [.. RuleSpec.Conditions(spec.IsClimate).Select(kind => spec.When.FirstOrDefault(c => c.Kind == kind) is not { } c ? Fresh(kind) : new ConditionForm
         {
             Kind = kind, Use = c.Must ? ConditionUse.Must : ConditionUse.Any, Limit = (int?)c.Limit, Release = (int?)c.Release, Hours = c.Hours, AfterSunset = c.AfterSunset,
             Until = c.Until, UntilWeekend = c.UntilWeekend,
@@ -57,8 +65,17 @@ public sealed class RuleForm
         ConditionKind.Sun => new() { Kind = kind, Limit = 300, Release = 150 },
         ConditionKind.Temperature => new() { Kind = kind, Limit = 24 },
         ConditionKind.MaxToday => new() { Kind = kind, Limit = 26 },
+        ConditionKind.Indoor => new() { Kind = kind, Limit = 26, Release = 24 },
+        ConditionKind.Chilly => new() { Kind = kind, Limit = 18, Release = 20 },
+        ConditionKind.Running => new() { Kind = kind, Limit = 6 },
+        ConditionKind.Shaded => new() { Kind = kind },
         _ => new() { Kind = kind, AfterSunset = 15, Until = new TimeOnly(7, 0), UntilWeekend = new TimeOnly(9, 0) },
     };
+
+    /// <summary>It has a value it is met from.</summary>
+    public static bool HasLimit(ConditionKind kind) => kind is not (ConditionKind.Alert or ConditionKind.Night or ConditionKind.Shaded);
+    /// <summary>It has another value at which it is over.</summary>
+    public static bool HasRelease(ConditionKind kind) => HasLimit(kind) && kind != ConditionKind.Running;
 
     /// <summary>What was entered as a rule; <paramref name="problems"/> says what does not work.</summary>
     public RuleSpec Read(out IReadOnlyList<string> problems)
@@ -66,29 +83,43 @@ public sealed class RuleForm
         var wrong = new List<string>();
         void Range(int? value, int min, int max, string what) { if (value is { } v && (v < min || v > max)) wrong.Add($"{what}: Bitte gib eine Zahl zwischen {min} und {max} ein."); }
 
-        var used = When.Where(c => c.Use != ConditionUse.Off && Enum.IsDefined(c.Kind)).DistinctBy(c => c.Kind).OrderBy(c => c.Kind).ToList();
+        var order = RuleSpec.Conditions(Climate).ToList();
+        var used = When.Where(c => c.Use != ConditionUse.Off && order.Contains(c.Kind)).DistinctBy(c => c.Kind).OrderBy(c => order.IndexOf(c.Kind)).ToList();
         if (string.IsNullOrWhiteSpace(Name) || Name.Trim().Length > 60) wrong.Add("Bitte gib einen Namen mit höchstens 60 Zeichen ein.");
         if (used.Count == 0) wrong.Add("Eine Regel braucht mindestens eine Bedingung.");
         foreach (var c in used)
         {
             var name = RuleWords.Of(c.Kind);
-            if (c.Kind is not (ConditionKind.Alert or ConditionKind.Night) && c.Limit is null) wrong.Add($"{name}: Bitte trag ein, ab welchem Wert die Bedingung gilt.");
+            if (HasLimit(c.Kind) && c.Limit is null) wrong.Add($"{name}: Bitte trag ein, ab welchem Wert die Bedingung gilt.");
             if (c.Kind is ConditionKind.Gust or ConditionKind.Sun && c.Release is null) wrong.Add($"{name}: Bitte trag ein, unter welchem Wert sie vorbei ist.");
-            if (c.Release > c.Limit) wrong.Add($"{name}: „Vorbei unter“ darf nicht höher sein als „ab“.");
-            var (low, high) = c.Kind switch { ConditionKind.Gust => (10, 150), ConditionKind.Sun => (20, 1200), _ => (-30, 50) };
-            if (c.Kind is not (ConditionKind.Alert or ConditionKind.Night)) { Range(c.Limit, low, high, name); Range(c.Release, low == 10 ? 5 : low, high, name); }
+            if (c.Kind == ConditionKind.Chilly && c.Release < c.Limit) wrong.Add($"{name}: „Vorbei über“ darf nicht niedriger sein als „bis“.");
+            if (c.Kind != ConditionKind.Chilly && HasRelease(c.Kind) && c.Release > c.Limit) wrong.Add($"{name}: „Vorbei unter“ darf nicht höher sein als „ab“.");
+            var (low, high) = c.Kind switch
+            {
+                ConditionKind.Gust => (10, 150), ConditionKind.Sun => (20, 1200), ConditionKind.Indoor or ConditionKind.Chilly => (5, 45), ConditionKind.Running => (0, 72), _ => (-30, 50),
+            };
+            if (HasLimit(c.Kind)) Range(c.Limit, low, high, name);
+            if (HasRelease(c.Kind)) Range(c.Release, low == 10 ? 5 : low, high, name);
             if (c.Kind is ConditionKind.Gust or ConditionKind.Alert) Range(c.Hours, 0, 12, name + ", Vorlauf");
             if (c.Kind == ConditionKind.Night) Range(c.AfterSunset, -120, 240, "Nacht, Minuten nach Sonnenuntergang");
             if (c.Kind == ConditionKind.Night && (c.Until >= new TimeOnly(12, 0) || c.UntilWeekend >= new TimeOnly(12, 0))) wrong.Add("Nacht: Die Zeit am Morgen muss vor 12 Uhr liegen.");
         }
 
-        var protection = Level == RuleLevel.Protection;
-        if (!protection)
+        // Protection means "up": there is nothing like it for an air conditioner.
+        var protection = Level == RuleLevel.Protection && !Climate;
+        if (Climate && Act == ClimateAct.On)
+        {
+            if (AcMode is null) wrong.Add("Bitte wähl eine Betriebsart.");
+            if (ClimateGoal.HasTarget(AcMode) && Target is null) wrong.Add("Bitte trag eine Zieltemperatur ein.");
+            if (ClimateGoal.HasTarget(AcMode)) Range(Target, 10, 32, "Zieltemperatur");
+        }
+
+        if (!protection && From is not null && From == To) wrong.Add("Von und bis sind gleich. Lass beide leer, wenn die Regel immer gelten soll.");
+        if (!protection && !Climate)
         {
             if (Position is null) wrong.Add("Bitte trag ein, wie weit die Geräte herunterfahren.");
             Range(Position, 0, 100, "Höhe");
             Range(Slats, 0, 100, "Lamellen");
-            if (From is not null && From == To) wrong.Add("Von und bis sind gleich. Lass beide leer, wenn die Regel immer gelten soll.");
         }
 
         Range(After, 0, 240, "Dauer vor dem Start");
@@ -100,15 +131,20 @@ public sealed class RuleForm
         {
             When = [.. used.Select(c => new RuleCondition
             {
-                Kind = c.Kind, Must = c.Use == ConditionUse.Must,
-                Limit = c.Kind is ConditionKind.Alert or ConditionKind.Night ? null : c.Limit, Release = c.Kind is ConditionKind.Alert or ConditionKind.Night ? null : c.Release,
+                Kind = c.Kind, Must = c.Use == ConditionUse.Must || c.Kind == ConditionKind.Shaded,
+                Limit = HasLimit(c.Kind) ? c.Limit : null, Release = HasRelease(c.Kind) ? c.Release : null,
                 Hours = c.Kind is ConditionKind.Gust or ConditionKind.Alert ? c.Hours ?? 0 : 0,
                 AfterSunset = c.Kind == ConditionKind.Night ? c.AfterSunset ?? 0 : 0,
                 Until = c.Kind == ConditionKind.Night ? c.Until : null, UntilWeekend = c.Kind == ConditionKind.Night ? c.UntilWeekend ?? c.Until : null,
             })],
             // Protection means up, at any time.
-            Position = protection ? 0 : Position ?? 0, Slats = protection ? null : Slats, After = After ?? 0, Release = Release ?? 0, Back = protection ? BackTo.Up : Back,
-            Kinds = [.. Kinds.Where(k => k is DeviceKind.Blind or DeviceKind.Shutter).Distinct()], Devices = [.. Devices.Distinct()],
+            Position = protection || Climate ? 0 : Position ?? 0, Slats = protection || Climate ? null : Slats, After = After ?? 0, Release = Release ?? 0,
+            // Whoever switches off does not want it to come on again in the end.
+            Back = protection || Climate && Act != ClimateAct.On ? BackTo.Up : Back,
+            Climate = !Climate ? null : Act != ClimateAct.On ? new ClimateGoal(Act) : new ClimateGoal(Act) { Mode = AcMode, Target = ClimateGoal.HasTarget(AcMode) ? Target : null, Fan = Fan },
+            // A rule that neither switches nor tells would do nothing.
+            Tell = !protection && (Tell || Climate && Act == ClimateAct.Nothing),
+            Kinds = [.. Kinds.Where(k => Climate ? k == DeviceKind.AirConditioner : k is DeviceKind.Blind or DeviceKind.Shutter).Distinct()], Devices = [.. Devices.Distinct()],
             From = protection ? null : From, To = protection ? null : To,
             Days = protection || Days.Distinct().Count() == 7 ? [] : [.. Days.Distinct()], Months = protection || Months.Distinct().Count() == 12 ? [] : [.. Months.Where(m => m is >= 1 and <= 12).Distinct().Order()],
         };

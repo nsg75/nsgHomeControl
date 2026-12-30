@@ -33,10 +33,40 @@ public enum ConditionKind
     MaxToday,
     /// <summary>From sunset until a time in the morning.</summary>
     Night,
+    /// <summary>In the room, as an air conditioner there measures it (°C).</summary>
+    Indoor,
+    /// <summary>The same the other way round: met up to this temperature, for heating.</summary>
+    Chilly,
+    /// <summary>The air conditioner has been running for so many hours.</summary>
+    Running,
+    /// <summary>No rule is about to bring down a blind or shutter in the same room: first shade, then cool.</summary>
+    Shaded,
 }
 
-/// <summary>Where a shutter goes when its rule is over. A blind always goes up: that is where the wind does no harm.</summary>
+/// <summary>
+/// What becomes of a device when its rule is over: a shutter goes all the way up and an air conditioner off, or both are as before. A blind
+/// always goes up: that is where the wind does no harm.
+/// </summary>
 public enum BackTo { Up, Before }
+
+public enum ClimateAct
+{
+    On,
+    Off,
+    /// <summary>Nothing is switched; the rule only tells.</summary>
+    Nothing,
+}
+
+/// <summary>What a rule wants of an air conditioner; what is null stays as it is set.</summary>
+public sealed record ClimateGoal(ClimateAct Act)
+{
+    public AcMode? Mode { get; init; }
+    public int? Target { get; init; }
+    public FanLevel? Fan { get; init; }
+
+    /// <summary>Drying and blowing know no temperature.</summary>
+    public static bool HasTarget(AcMode? mode) => mode is AcMode.Auto or AcMode.Cool or AcMode.Heat;
+}
 
 public sealed record RuleCondition
 {
@@ -62,6 +92,10 @@ public sealed record RuleSpec
     public IReadOnlyList<RuleCondition> When { get; init; } = [];
     public int Position { get; init; }
     public int? Slats { get; init; }
+    /// <summary>For air conditioners; null: the rule drives blinds and shutters.</summary>
+    public ClimateGoal? Climate { get; init; }
+    /// <summary>The administrators get a message when it begins.</summary>
+    public bool Tell { get; init; }
     /// <summary>For so many minutes the conditions have to be met before it begins.</summary>
     public int After { get; init; }
     /// <summary>For so many minutes they have to be over before it ends.</summary>
@@ -77,6 +111,28 @@ public sealed record RuleSpec
     public TimeOnly? To { get; init; }
     public IReadOnlyList<DayOfWeek> Days { get; init; } = [];
     public IReadOnlyList<int> Months { get; init; } = [];
+
+    [JsonIgnore]
+    public bool IsClimate => Climate is not null;
+
+    /// <summary>What the devices shall be; null: the rule only tells.</summary>
+    [JsonIgnore]
+    public Goal? Goal => Climate switch
+    {
+        null => new Goal(Position, Slats),
+        { Act: ClimateAct.On } c => new Goal((int?)null) { On = true, Mode = c.Mode, Target = c.Target, Fan = c.Fan },
+        { Act: ClimateAct.Off } => Goal.Off,
+        _ => null,
+    };
+
+    /// <summary>Whether it is for this device: blinds and shutters on one side, air conditioners on the other.</summary>
+    public bool Covers(int id, DeviceKind kind, DeviceFeatures can)
+        => (IsClimate ? can.Power : !can.Power && (can.UpDown || can.Position)) && (Kinds.Contains(kind) || Devices.Contains(id));
+
+    /// <summary>The conditions that make sense, in the order of the form.</summary>
+    public static IReadOnlyList<ConditionKind> Conditions(bool climate) => climate
+        ? [ConditionKind.Indoor, ConditionKind.Chilly, ConditionKind.Shaded, ConditionKind.Temperature, ConditionKind.MaxToday, ConditionKind.Running, ConditionKind.Night]
+        : [ConditionKind.Gust, ConditionKind.Alert, ConditionKind.Sun, ConditionKind.Temperature, ConditionKind.MaxToday, ConditionKind.Indoor, ConditionKind.Night];
 
     [JsonIgnore]
     public bool IsNight => When.Any(c => c.Kind == ConditionKind.Night);
@@ -102,7 +158,7 @@ public sealed record RuleSpec
 /// <summary>A rule as the engine reads it; the order of the list is their rank.</summary>
 public sealed record HomeRule(int Id, string Name, RuleLevel Level, RuleMode Mode, RuleSpec Spec)
 {
-    public bool Covers(RuleDevice device) => Spec.Kinds.Contains(device.Kind) || Spec.Devices.Contains(device.Id);
+    public bool Covers(RuleDevice device) => Spec.Covers(device.Id, device.Kind, device.Can);
 }
 
 /// <summary>The templates; their numbers are starting values, all of them can be changed.</summary>
@@ -139,5 +195,27 @@ public static class RuleTemplates
             Position = 100, Kinds = [DeviceKind.Shutter],
         }),
         new("own", "Eigene Regel", "plus", "Leer: Bedingungen, Ziel und Geräte legst du selbst fest.", RuleLevel.Comfort, new RuleSpec { Position = 100, After = 10, Release = 30 }),
+        new("cool", "Erst beschatten, dann kühlen", "snow", "Die Klimaanlage kühlt erst, wenn der Raum beschattet ist und es trotzdem zu warm bleibt.", RuleLevel.Comfort, new RuleSpec
+        {
+            When =
+            [
+                new() { Kind = ConditionKind.Indoor, Must = true, Limit = 26, Release = 24 },
+                new() { Kind = ConditionKind.Shaded, Must = true },
+                new() { Kind = ConditionKind.Temperature, Must = true, Limit = 24, Release = 22 },
+            ],
+            Climate = new ClimateGoal(ClimateAct.On) { Mode = AcMode.Cool, Target = 24 },
+            After = 20, Release = 15, Kinds = [DeviceKind.AirConditioner],
+            // Nobody wants to be woken by it.
+            From = new TimeOnly(8, 0), To = new TimeOnly(22, 0),
+        }),
+        new("ac-forgotten", "Klima vergessen", "bell", "Du bekommst eine Nachricht, wenn die Klimaanlage ungewöhnlich lange läuft. Auf Wunsch schaltet die Regel sie auch aus.", RuleLevel.Comfort, new RuleSpec
+        {
+            When = [new() { Kind = ConditionKind.Running, Must = true, Limit = 6 }],
+            Climate = new ClimateGoal(ClimateAct.Nothing), Tell = true, Kinds = [DeviceKind.AirConditioner],
+        }),
+        new("ac-own", "Eigene Klima-Regel", "plus", "Leer: zum Beispiel vorheizen, abends ausschalten oder trocknen.", RuleLevel.Comfort, new RuleSpec
+        {
+            Climate = new ClimateGoal(ClimateAct.On) { Mode = AcMode.Cool, Target = 24 }, After = 10, Release = 15,
+        }),
     ];
 }

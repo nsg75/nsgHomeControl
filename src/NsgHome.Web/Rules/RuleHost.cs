@@ -71,7 +71,7 @@ public sealed class RuleHost(IServiceScopeFactory scopes, HomeState state, Syste
             .GroupBy(w => (w.Real.Send, w.Real.Decision.Level, w.Real.Decision.By?.Rule.Id, w.Memory.Real.Name))
             .Select(async group =>
             {
-                var problem = await systems.SendAsync([.. group.Select(w => w.Device.Id)], CommandOf(group.Key.Send!), OriginOf(group.First().Real, group.First().Memory.Real), ct);
+                var problem = await systems.SendAsync([.. group.Select(w => w.Device.Id)], group.Key.Send!.Command, OriginOf(group.First().Real, group.First().Memory.Real), ct);
                 if (problem is not null) logger.LogWarning("A rule could not move its devices: {Problem}", problem);
             }));
     }
@@ -80,7 +80,16 @@ public sealed class RuleHost(IServiceScopeFactory scopes, HomeState state, Syste
     private async Task SayAsync(IReadOnlyList<Work> work)
     {
         foreach (var w in work.Where(w => w.Shadow?.Send is { } goal && goal != w.Real.Send))
-            await journal.NoteAsync(w.Device, OriginOf(w.Shadow!, w.Memory.Shadow!), Words.Of(CommandOf(w.Shadow!.Send!)), EntryOutcome.Observed);
+            await journal.NoteAsync(w.Device, OriginOf(w.Shadow!, w.Memory.Shadow!), Words.Of(w.Shadow!.Send!.Command), EntryOutcome.Observed);
+
+        foreach (var begun in work.SelectMany(w => w.Judged.Where(j => j.Began && j.Rule.Spec.Tell).Select(j => (w.Device, Judged: j))).GroupBy(b => b.Judged.Rule.Id))
+        {
+            var rule = begun.First().Judged.Rule;
+            var active = rule.Mode == RuleMode.Active;
+            foreach (var (device, judged) in begun)
+                await journal.NoteAsync(device, new Origin(EntrySource.Rule, null, rule.Name, judged.Brief), "Nachricht an die Administratoren", active ? EntryOutcome.Note : EntryOutcome.Observed);
+            if (active) Tell(NoteKey(rule.Id), rule.Name, string.Join(" ", begun.Select(b => $"{b.Device.Name}: {b.Judged.Brief.TrimEnd('.')}.")));
+        }
 
         foreach (var w in work.Where(w => w.Real.Trouble))
         {
@@ -101,7 +110,8 @@ public sealed class RuleHost(IServiceScopeFactory scopes, HomeState state, Syste
         // What is over needs nobody's attention any more.
         var standing = work.Where(w => w.Real.Decision.Level == DecisionLevel.Protection).Select(w => RuleKey(w.Real.Decision.By!.Rule.Id))
             .Concat(work.Where(w => w.Memory.Real.Alarmed).Select(TroubleKey))
-            .Concat(work.Where(w => w.Memory.Real is { Settled: true, Tries: > 0 }).Select(StuckKey)).ToHashSet();
+            .Concat(work.Where(w => w.Memory.Real is { Settled: true, Tries: > 0 }).Select(StuckKey))
+            .Concat(work.SelectMany(w => w.Judged).Where(j => j.Rule is { Mode: RuleMode.Active, Spec.Tell: true } && j.Track.ActiveSince is not null).Select(j => NoteKey(j.Rule.Id))).ToHashSet();
         foreach (var key in _open.Where(k => !standing.Contains(k)).ToList())
         {
             _open.Remove(key);
@@ -112,6 +122,7 @@ public sealed class RuleHost(IServiceScopeFactory scopes, HomeState state, Syste
     private static string TroubleKey(Work work) => $"nsghome-trouble-{work.Device.Id}";
     private static string StuckKey(Work work) => $"nsghome-stuck-{work.Device.Id}";
     private static string RuleKey(int id) => $"nsghome-rule-{id}";
+    private static string NoteKey(int id) => $"nsghome-note-{id}";
 
     private void Tell(string key, string title, string text)
     {
@@ -157,8 +168,6 @@ public sealed class RuleHost(IServiceScopeFactory scopes, HomeState state, Syste
         state.Signal();
     }
 
-    private static DeviceCommand CommandOf(Goal goal) => new() { Position = goal.Position, Slats = goal.Slats };
-
     private static Origin OriginOf(Step step, Run run)
         => new(EntrySource.Rule, null, step.Decision.By?.Rule.Name ?? run.Name, step.Decision.By is { } by ? by.Brief : run.Name is null ? "Keine Regel verlangt etwas anderes" : "Vorbei");
 
@@ -174,9 +183,19 @@ public sealed class RuleHost(IServiceScopeFactory scopes, HomeState state, Syste
         var settings = SettingsOf(house.Settings);
         var work = new List<Work>();
         var words = new Dictionary<int, DeviceRules>();
-        foreach (var device in house.Devices)
+        var all = house.Devices.Select(d => (Device: d, Seen: See(d, skies))).Where(d => d.Seen is not null).ToList();
+        // Whatever measures in a room does so for all devices there.
+        var rooms = all.Where(d => d.Device.RoomId is not null && d.Seen!.Indoor is not null).GroupBy(d => d.Device.RoomId!.Value).ToDictionary(g => g.Key, g => g.First().Seen!.Indoor);
+        var coming = new List<(int Room, string Name, bool Really)>();
+        // Air conditioners come last: they wait for the shade.
+        foreach (var (device, found) in all.OrderBy(d => d.Seen!.Can.Power))
         {
-            if (See(device, skies) is not { } seen) continue;
+            var seen = found! with
+            {
+                Indoor = found!.Indoor ?? (device.RoomId is { } room ? rooms.GetValueOrDefault(room) : null),
+                Coming = [.. coming.Where(c => c.Room == device.RoomId && c.Really).Select(c => c.Name)],
+                WouldCome = [.. coming.Where(c => c.Room == device.RoomId && !c.Really).Select(c => c.Name)],
+            };
             var memory = HomeJson.Read<DeviceMemory>(device.Automation);
             if (hands.TryGetValue(device.Id, out var hand))
             {
@@ -192,8 +211,16 @@ public sealed class RuleHost(IServiceScopeFactory scopes, HomeState state, Syste
             else
             {
                 var run = memory.Shadow ??= new Run();
-                shadow = Drive(seen with { State = run.Pretended ?? seen.State, Ready = true, Busy = false, EndedAt = null }, judged, memory, run, settings, now);
-                if (shadow.Send is { } goal) run.Pretended = new DeviceState { Position = goal.Position, Slats = goal.Slats };
+                var pretended = seen with { State = run.Pretended ?? seen.State, Ready = true, Busy = false, EndedAt = null };
+                shadow = Drive(pretended, judged, memory, run, settings, now);
+                if (shadow.Send is { } goal) run.Pretended = goal.Applied(pretended.State);
+                if (device.RoomId is { } here && RuleEngine.IsComing(pretended with { State = run.Pretended ?? seen.State }, judged, shadow.Decision, run)) coming.Add((here, device.Name, false));
+            }
+
+            if (device.RoomId is { } there && RuleEngine.IsComing(seen, active, real.Decision, memory.Real))
+            {
+                coming.Add((there, device.Name, true));
+                if (shadow is null) coming.Add((there, device.Name, false));
             }
 
             work.Add(new Work(device, memory, judged, real, shadow));
@@ -224,16 +251,13 @@ public sealed class RuleHost(IServiceScopeFactory scopes, HomeState state, Syste
         var why = ruled || decision.Level == DecisionLevel.Locked || decision.Goal is not null ? decision.Why : null;
         // Locked, paused or in somebody's hands: that holds for both and is said once.
         var observed = shadow is not null && (!ruled || shadow.Decision.Goal != decision.Goal) && decision.Level != DecisionLevel.Locked
-            ? shadow.Decision.Goal is null ? shadow.Decision.Why : "Wäre " + Low(shadow.Decision.Why) : null;
+            ? shadow.Decision.Would : null;
         if (why is null && observed is null) return null;
         // Not there and not on its way: nobody should read that it is up while it is not.
-        if (why is not null && decision.Goal is { } goal && !device.Busy && real.Send is null && device.State.Position is { } position && Math.Abs(position - goal.Position) > RuleEngine.Near)
-            why = "Sollte so sein: " + Low(why);
+        if (why is not null && decision.Goal is { } goal && !device.Busy && real.Send is null && RuleEngine.IsElsewhere(device, goal)) why = "Sollte so sein: " + Words.Low(why);
         return new DeviceRules(why, observed, decision.Level is DecisionLevel.Protection or DecisionLevel.Locked ? decision.Why : null, decision.Level == DecisionLevel.Locked,
             decision is { Level: DecisionLevel.Hand, Until: not null } && ruled || shadow?.Decision is { Level: DecisionLevel.Hand, Until: not null });
     }
-
-    private static string Low(string sentence) => sentence.Length == 0 ? sentence : char.ToLower(sentence[0], Infrastructure.Ui.De) + sentence[1..];
 
     private static async Task<House> LoadAsync(AppDbContext db, CancellationToken ct) => new(
         [.. (await db.Rules.AsNoTracking().OrderBy(r => r.Rank).ThenBy(r => r.Id).ToListAsync(ct)).Select(r => r.Read())],
@@ -249,12 +273,15 @@ public sealed class RuleHost(IServiceScopeFactory scopes, HomeState state, Syste
     private RuleDevice? See(Device device, Dictionary<int, Sky> skies)
     {
         var can = HomeJson.Read<DeviceFeatures>(device.Features);
-        if (!can.UpDown && !can.Position) return null;
+        if (!can.UpDown && !can.Position && !can.Power) return null;
         var live = state.Device(device.Id);
         var now = live?.State ?? HomeJson.Read<DeviceState>(device.State);
+        var there = state.System(device.SystemId)?.Phase == SystemPhase.Online && live?.Available == true;
         return DeviceOf(device, can, now, SkyFor(device, skies)) with
         {
-            Ready = state.System(device.SystemId)?.Phase == SystemPhase.Online && live?.Available == true && now.LockedBy is null,
+            // What was measured before an outage says nothing about now.
+            Indoor = there ? now.Indoor : null,
+            Ready = there && now.LockedBy is null,
             Busy = live?.OrderId is not null,
             EndedAt = live?.Ended is { } ended ? new DateTimeOffset(ended.AtUtc) : null,
             EndedWell = live?.Ended?.Well == true,

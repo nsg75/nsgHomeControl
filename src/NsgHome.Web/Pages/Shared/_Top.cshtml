@@ -14,7 +14,7 @@
 }
 @if (Model.Automation.Locked.Count > 0)
 {
-    <div class="mat-alert mat-alert--warning">@Ui.Icon("lock")<div class="mat-alert__body"><strong>Gesperrt:</strong> @string.Join(", ", Model.Automation.Locked). Dort bewegt sich nichts, auch nicht bei Wind.</div></div>
+    <div class="mat-alert mat-alert--warning">@Ui.Icon("lock")<div class="mat-alert__body"><strong>Gesperrt:</strong> @string.Join(", ", Model.Automation.Locked). Dort bewegt nsgHome nichts, auch nicht bei Wind.</div></div>
 }
 @foreach (var place in Model.Places.Where(p => p.Id is not null))
 {

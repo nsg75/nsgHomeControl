@@ -19,6 +19,8 @@ internal sealed class Bench
     public List<(DateTimeOffset At, Goal Goal)> Sent { get; } = [];
     public List<Step> Loud { get; } = [];
     public Decision Decision { get; private set; } = null!;
+    /// <summary>How the rules stood at the last look.</summary>
+    public IReadOnlyList<Judged> Judged { get; private set; } = [];
     /// <summary>False: the device takes orders and does nothing.</summary>
     public bool Obeys { get; set; } = true;
     public double? Gust { get; set; } = 10;
@@ -69,12 +71,13 @@ internal sealed class Bench
         {
             Sky = new Sky(52.52, 13.41) { Gust = _ => Gust, Alerts = Alerts, Temperature = Temperature, MaxToday = Max, Sun = Sunny ? Haze : new Radiation(0, 100, 100), Blind = Blind },
         };
-        var step = RuleEngine.Drive(device, RuleEngine.Judge(device, Rules, Memory, Now, Berlin), Memory, Memory.Real, new RuleSettings(TimeSpan.FromHours(4), PausedUntil, Berlin), Now);
+        Judged = RuleEngine.Judge(device, Rules, Memory, Now, Berlin);
+        var step = RuleEngine.Drive(device, Judged, Memory, Memory.Real, new RuleSettings(TimeSpan.FromHours(4), PausedUntil, Berlin), Now);
         Decision = step.Decision;
         if (step.Trouble || step.GaveUp) Loud.Add(step);
         if (step.Send is not { } goal) return;
         Sent.Add((Now, goal));
-        if (Obeys) Device = Device with { State = Device.State with { Position = goal.Position, Slats = goal.Slats ?? Device.State.Slats }, EndedAt = Now, EndedWell = true };
+        if (Obeys) Device = Device with { State = goal.Applied(Device.State), EndedAt = Now, EndedWell = true };
     }
 }
 
@@ -222,6 +225,17 @@ public class RuleEngineTests
     }
 
     [Fact]
+    public void Right_after_a_start_protection_goes_on_and_says_why()
+    {
+        var b = new Bench { Gust = 60 }.With("wind").Run(5);
+        (b.Gust, b.Alerts) = (null, null);
+        b.Hand(100);
+        Assert.Equal(0, b.Run(3).Position);
+        Assert.Equal("Oben, weil gerade frische Werte fehlen.", b.Decision.Why);
+        Assert.Equal("frische Werte fehlen noch", b.Judged.Single().Brief);
+    }
+
+    [Fact]
     public void The_makers_limit_makes_it_only_more_careful()
     {
         Bench With(int limit) { var b = new Bench { Gust = 30 }; b.Device = b.Device with { WindLimit = limit, State = new DeviceState { Position = 100 } }; return b.With("wind").Run(1); }
@@ -358,7 +372,7 @@ public class RuleEngineTests
     public void Times_and_months_limit_comfort()
     {
         var b = new Bench().With("wind").With("sun", s => s with { From = new TimeOnly(14, 0), To = new TimeOnly(15, 0), Months = [7], Days = [DayOfWeek.Wednesday] }).RunTo(Bench.At(17, 0));
-        Assert.Equal([Bench.At(14, 10), Bench.At(15, 30)], b.Sent.Select(s => s.At));
+        Assert.Equal([Bench.At(14, 10), Bench.At(15, 0)], b.Sent.Select(s => s.At));
         Assert.Empty(new Bench().With("wind").With("sun", s => s with { Months = [6] }).Run(60).Sent);
         Assert.Empty(new Bench().With("wind").With("sun", s => s with { Days = [DayOfWeek.Monday] }).Run(60).Sent);
     }
