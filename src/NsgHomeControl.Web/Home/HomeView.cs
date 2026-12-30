@@ -107,11 +107,14 @@ public sealed class HomeViewer(AppDbContext db, HomeState state)
         var note = !online ? $"{(phase == SystemPhase.Connecting ? "Verbindet sich" : "Nicht verbunden")}{(live?.AtUtc is { } at ? $", Stand von {Ui.Moment(at)}" : "")}"
             : live?.Available != true ? "Nicht erreichbar"
             : now.LockedBy is { } lockedBy ? $"Gesperrt durch: {lockedBy}"
-            : busy ? can.Power ? "Wird übernommen …" : "Fährt …"
+            : busy ? Words.Doing(live!.Command ?? new DeviceCommand())
+            : can.Position && now.Position is null ? "Das Gerät hat seine Höhe nicht gemeldet. Nach der nächsten Fahrt steht sie hier."
             : null;
+        // Nobody needs to read that the position is not known while it is on its way to one.
+        var status = busy && now.Position is null && live!.Command is { } command && Assumption.Moves(command) ? "Unterwegs" : Words.State(can, now);
         var rules = state.Rules(device.Id);
         var climate = string.Join(" · ", new[] { now.Indoor is { } i ? $"Raum {i} °C" : null, now.Outdoor is { } o ? $"außen {o} °C" : null }.OfType<string>());
-        return new DeviceView(device.Id, Words.State(can, now), note, busy, online && live?.Available == true, now.Position, now.Slats, now.On, now.Mode, now.Target,
+        return new DeviceView(device.Id, status, note, busy, online && live?.Available == true, now.Position, now.Slats, now.On, now.Mode, now.Target,
             now.Fan, now.Air, climate.Length > 0 ? climate : null, rules?.Why, rules?.Observed, rules?.ByHand == true)
         {
             My = can.My ? Words.My(now.MyPosition, now.MySlats) : null,

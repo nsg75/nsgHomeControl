@@ -136,10 +136,18 @@ public sealed class SystemRunner(int systemId, IReadOnlyList<ConnectorType> type
         try
         {
             if (_connector is not { } connector) return $"{_name} ist gerade nicht verbunden. Der Befehl wurde nicht gesendet.";
+            // Slats alone always go to a single device; a scene or a rule names the height as well.
+            if (devices.Count == 1 && Assumption.OnTheWay(state.Device(devices[0].Id), ref command) is { } busy) return busy;
             var order = new Order(Guid.NewGuid().ToString("N"), [.. devices.Select(d => new DeviceOrder(d.Key, command))]);
             // First written down, then sent: the answer may come at once.
             await journal.SentAsync(order.Id, devices, Words.Of(command), origin, ct);
-            foreach (var device in devices) state.Begin(device.Id, order.Id, command);
+            foreach (var device in devices)
+            {
+                var before = state.Device(device.Id)?.State;
+                state.Begin(device.Id, order.Id, command);
+                if (state.Device(device.Id)?.State is { } now && now != before) await KeepAsync(device.Id, now, reported: false, CancellationToken.None);
+            }
+
             try
             {
                 // Once it is on its way it goes on, also when the page that asked is closed.
@@ -152,7 +160,7 @@ public sealed class SystemRunner(int systemId, IReadOnlyList<ConnectorType> type
                 var unsure = ex is not CloudException { Failure: not CloudFailure.Unavailable };
                 var message = ex is CloudException ? ex.Message : $"{_name} antwortet nicht.";
                 if (unsure) message += " Ob der Befehl ankam, zeigt gleich der Zustand.";
-                // Nothing moved, or nobody knows: then the state stays as it was.
+                // This one moved nothing, as far as anybody knows.
                 await EndAsync(order.Id, unsure ? EntryOutcome.Unknown : EntryOutcome.Failed, message, null);
                 return message;
             }

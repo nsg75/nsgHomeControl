@@ -41,7 +41,27 @@ public static class Assumption
         return state;
     }
 
-    private static bool Moves(DeviceCommand command) => command.Position is not null || command.My;
+    /// <summary>
+    /// When another command comes before the last one is done. If it says itself where everything shall be, nothing is lost: what was known stays
+    /// until then. A stop in between leaves the device anywhere.
+    /// </summary>
+    public static DeviceState BrokenOff(DeviceState state, DeviceCommand running, DeviceCommand next)
+        => Moves(next) || next.Slats is not null && !Moves(running) ? state : Lost(state, running);
+
+    /// <summary>
+    /// Slats turned while the blind is still on its way. Alone, that command would stop it halfway, so it is told both: go on, and turn them at the
+    /// end. Answers why that is not possible, or null.
+    /// </summary>
+    public static string? OnTheWay(LiveDevice? live, ref DeviceCommand command)
+    {
+        if (command.Slats is null || command.Position is not null || live is not { OrderId: not null, Command: { } running }) return null;
+        var target = running.My ? live.State.MyPosition : running.Position;
+        if (target == 0) return "Die Jalousie fährt gerade hoch. Die Lamellen lassen sich danach verstellen.";
+        if (target is not null) command = command with { Position = target };
+        return null;
+    }
+
+    public static bool Moves(DeviceCommand command) => command.Position is not null || command.My;
 
     private static bool IsOpen(int? value, bool assumed) => value is null || assumed;
 }

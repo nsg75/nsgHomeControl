@@ -78,6 +78,19 @@ public static class Words
         return string.Join(", ", parts);
     }
 
+    /// <summary>What a device is doing right now: "Fährt auf 50 % …".</summary>
+    public static string Doing(DeviceCommand command) => command switch
+    {
+        { Stop: true } => "Hält an …",
+        { My: true } => "Fährt zur my-Position …",
+        { IsSetting: true } => "Legt die my-Position fest …",
+        { Position: 0 } => "Fährt ganz hoch …",
+        { Position: 100 } => "Fährt ganz herunter …",
+        { Position: { } position } => $"Fährt auf {position} % …",
+        { Slats: not null } => "Dreht die Lamellen …",
+        _ => "Wird übernommen …",
+    };
+
     /// <summary>What is different now, in the same words; null when nothing one could operate has changed.</summary>
     public static string? Change(DeviceState before, DeviceState now)
     {

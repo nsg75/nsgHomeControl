@@ -17,6 +17,9 @@ public sealed record LiveDevice(DeviceState State, bool Available, DateTime? AtU
 
     /// <summary>What the order it is working on wants of it.</summary>
     public DeviceCommand? Command { get; init; }
+
+    /// <summary>What it was still doing when that order came. If the order never goes out, nobody knows how far that got.</summary>
+    public DeviceCommand? Overtaken { get; init; }
 }
 
 /// <summary>What the rules want of a device, in words for the overview.</summary>
@@ -113,9 +116,13 @@ public sealed class HomeState
         return (before, now);
     }
 
-    /// <summary>An order goes out to the device. One that was still running is broken off by it.</summary>
+    /// <summary>An order goes out to the device; one that was still running is over with it.</summary>
     public void Begin(int deviceId, string orderId, DeviceCommand command)
-        => Update(deviceId, d => d with { OrderId = orderId, Command = command, State = d is { OrderId: not null, Command: { } broken } ? Assumption.Lost(d.State, broken) : d.State });
+        => Update(deviceId, d => d with
+        {
+            OrderId = orderId, Command = command, Overtaken = d.OrderId is null ? null : d.Command,
+            State = d is { OrderId: not null, Command: { } running } ? Assumption.BrokenOff(d.State, running, command) : d.State,
+        });
 
     public void Set(int systemId, SystemStatus status)
     {
@@ -130,12 +137,13 @@ public sealed class HomeState
     }
 
     /// <summary>The order a device worked on is over.</summary>
-    /// <param name="then">What that means for its state.</param>
+    /// <param name="then">What that means for its state; null when the order did not go out.</param>
     public void End(int deviceId, string? orderId, bool well, Func<DeviceState, DeviceCommand, DeviceState>? then = null)
     {
         Update(deviceId, d => d.OrderId is null || orderId is not null && d.OrderId != orderId ? d : d with
         {
-            OrderId = null, Command = null, Ended = (DateTime.UtcNow, well), State = then is not null && d.Command is { } command ? then(d.State, command) : d.State,
+            OrderId = null, Command = null, Overtaken = null, Ended = (DateTime.UtcNow, well),
+            State = then is null ? d.Overtaken is { } overtaken ? Assumption.Lost(d.State, overtaken) : d.State : d.Command is { } command ? then(d.State, command) : d.State,
         });
         Signal();
     }

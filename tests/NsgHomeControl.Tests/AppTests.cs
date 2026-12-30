@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using MatPlatform;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -166,6 +167,57 @@ public class OperatingTests
         // From now on it is.
         again.Vendor.Say(new StateReading("k3", new DeviceState { Position = 90, MyPosition = 60 }, true));
         await HomeApp.UntilAsync(async () => (await again.EntriesAsync()).Any(e => e.Source == EntrySource.Outside));
+    }
+
+    [Fact]
+    public async Task Turning_the_slats_on_the_way_keeps_the_height()
+    {
+        var app = new HomeApp();
+        app.Vendor.Devices[0] = app.Vendor.Devices[0] with { Features = FakeVendor.BlindFeatures with { My = true }, State = new DeviceState { MyPosition = 100, MySlats = 50 } };
+        await app.AddSystemAsync();
+        var admin = await app.SignInAsync();
+        var blind = await app.DeviceAsync("k1");
+        async Task<(string?, string?)> CardAsync()
+        {
+            var card = await admin.StateAsync(blind.Id);
+            return (card.GetProperty("status").GetString(), card.TryGetProperty("note", out var note) ? note.GetString() : null);
+        }
+
+        async Task SendAsync(object command) => Assert.Equal(HttpStatusCode.NoContent, (await admin.CommandAsync($"/home/devices/{blind.Id}", command)).StatusCode);
+        async Task EndAsync()
+        {
+            app.Vendor.Say(new OrderEnded(app.Vendor.Orders[^1].Id, null));
+            await HomeApp.UntilAsync(async () => (await app.EntriesAsync()).All(e => e.Outcome != EntryOutcome.Sent));
+        }
+
+        Assert.Equal(("Position unbekannt", "Das Gerät hat seine Höhe nicht gemeldet. Nach der nächsten Fahrt steht sie hier."), await CardAsync());
+        await SendAsync(new { my = true });
+        Assert.Equal(("Unterwegs", "Fährt zur my-Position …"), await CardAsync());
+        await SendAsync(new { slats = 100 });
+        Assert.Equal(("Unterwegs", "Fährt ganz herunter …"), await CardAsync());
+        await SendAsync(new { slats = 30 });
+        Assert.Equal(new DeviceCommand { Position = 100, Slats = 30 }, app.Vendor.Orders[^1].Devices.Single().Command);
+        await EndAsync();
+        Assert.Equal(("Vermutlich unten, Lamellen 30 %", null), await CardAsync());
+        await SendAsync(new { slats = 60 });
+        await SendAsync(new { slats = 70 });
+        Assert.Equal(("Vermutlich unten, Lamellen 30 %", "Dreht die Lamellen …"), await CardAsync());
+        await EndAsync();
+        Assert.Equal(("Vermutlich unten, Lamellen 70 %", null), await CardAsync());
+
+        // On its way up there are no slats to turn.
+        await SendAsync(new { position = 0 });
+        var refused = await admin.CommandAsync($"/home/devices/{blind.Id}", new { slats = 10 });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("fährt gerade hoch", JsonDocument.Parse(await refused.Content.ReadAsStringAsync()).RootElement.GetProperty("problem").GetString());
+        // Stopped on the way nobody knows where it is, also after a restart.
+        await SendAsync(new { stop = true });
+        await EndAsync();
+        Assert.Equal("Position unbekannt", (await CardAsync()).Item1);
+        await using var again = await app.RestartAsync();
+        await again.PhaseAsync(1, SystemPhase.Online);
+        admin = await again.SignInAsync();
+        Assert.Equal("Position unbekannt", (await CardAsync()).Item1);
     }
 
     [Fact]

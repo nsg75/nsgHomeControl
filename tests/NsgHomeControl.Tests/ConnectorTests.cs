@@ -274,6 +274,24 @@ public class TahomaConnectorTests
     }
 
     [Fact]
+    public async Task A_motor_that_never_answers_is_left_alone()
+    {
+        var clouds = new FakeClouds { QuietFeed = true };
+        await using var connector = Connector(clouds, times: Curious);
+        await connector.ConnectAsync(CancellationToken.None);
+        await UntilAsync(connector, r => r is DevicesRead);
+        for (var i = 1; i <= 5; i++)
+        {
+            clouds.Events.Enqueue("""[{"name":"ExecutionStateChangedEvent","execId":"exec-1","newState":"COMPLETED"}]""");
+            await connector.ExecuteAsync(Order(Shutter, new DeviceCommand { Position = 50 }, $"order-{i}"), CancellationToken.None);
+            await UntilAsync(connector, r => r is OrderEnded);
+            await Task.Delay(100);
+        }
+
+        Assert.Equal(3, Asked(clouds));
+    }
+
+    [Fact]
     public async Task The_log_tells_what_the_motor_says_but_no_secret()
     {
         var clouds = new FakeClouds { QuietFeed = true };

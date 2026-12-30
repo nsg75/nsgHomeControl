@@ -9,7 +9,7 @@ public sealed record TahomaTimes(TimeSpan Idle, TimeSpan Busy, TimeSpan OrderLim
     public static readonly TahomaTimes Normal = new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1.5), TimeSpan.FromMinutes(2));
 
     /// <summary>For an order that moves no height: slats turn in seconds.</summary>
-    public TimeSpan ShortLimit { get; init; } = TimeSpan.FromSeconds(45);
+    public TimeSpan ShortLimit { get; init; } = TimeSpan.FromSeconds(20);
     /// <summary>How long nothing is heard of an order before TaHoma is asked about it, and between two such questions.</summary>
     public TimeSpan Check { get; init; } = TimeSpan.FromSeconds(12);
     /// <summary>How long a motor has to answer the question how it stands.</summary>
@@ -31,6 +31,8 @@ public sealed class TahomaConnector(TahomaCloud cloud, string user, string passw
     private const string NoWord = "TaHoma hat nicht gemeldet, ob der Befehl ausgeführt wurde.";
     /// <summary>A few percent are the motor's rounding.</summary>
     private const int Near = 4;
+    /// <summary>A motor that never answered this many questions is not asked any more until the next start.</summary>
+    private const int Questions = 3;
 
     // Only what hangs in front of or behind a window. Windows, doors and gates are left out on purpose: they must not move by a slip.
     private static readonly HashSet<string> Covers =
@@ -51,6 +53,7 @@ public sealed class TahomaConnector(TahomaCloud cloud, string user, string passw
     private readonly List<OrderEnded> _ended = [];
     // Devices that did not say (yet) how they stand: their motors are asked.
     private readonly HashSet<string> _ask = [];
+    private readonly Dictionary<string, int> _asked = [];
     private DateTimeOffset? _lookAt;
     private string? _listener;
     private bool _boxOnline = true;
@@ -258,8 +261,10 @@ public sealed class TahomaConnector(TahomaCloud cloud, string user, string passw
         lock (_gate)
         {
             if (_ask.Count == 0) return;
-            urls = [.. _ask];
+            urls = [.. _ask.Where(url => _asked.GetValueOrDefault(url) < Questions)];
             _ask.Clear();
+            if (urls.Count == 0) return;
+            foreach (var url in urls) _asked[url] = _asked.GetValueOrDefault(url) + 1;
             _lookAt = DateTimeOffset.UtcNow + _times.Settle;
         }
 
@@ -327,6 +332,7 @@ public sealed class TahomaConnector(TahomaCloud cloud, string user, string passw
                 Available = e.Name switch { "DeviceAvailableEvent" => true, "DeviceUnavailableEvent" => false, _ => device.Available },
             };
             _devices[e.DeviceUrl] = device;
+            if (StateOf(device).Position is not null) _asked.Remove(device.Url);
             return new StateReading(device.Url, StateOf(device), device.Available && _boxOnline);
         }
     }
@@ -343,6 +349,7 @@ public sealed class TahomaConnector(TahomaCloud cloud, string user, string passw
             foreach (var device in devices)
             {
                 _devices[device.Url] = device;
+                if (StateOf(device).Position is not null) _asked.Remove(device.Url);
                 Trace(device, before.GetValueOrDefault(device.Url));
                 // Right after the start; later it is asked when it was moved.
                 if (online && device is { Protocol: "io", Available: true } && !before.ContainsKey(device.Url) && FeaturesOf(device).Position && StateOf(device).Position is null) _ask.Add(device.Url);

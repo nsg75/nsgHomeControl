@@ -22,6 +22,10 @@ Jalousien, Rollläden und Klimaanlage an einer Stelle bedienen. Eine App für Ma
 
 - Nicht jeder Motor meldet, wo er steht. Dann zeigt die Übersicht die zuletzt gesendete Stellung als „**Vermutlich** 50 % unten“. Wird das Gerät
   danach am Wandschalter bewegt, stimmt sie nicht mehr. Der Windschutz verlässt sich nicht darauf: Er fährt die Jalousie auf jeden Fall hoch.
+- Nach einem Stopp auf halber Strecke ist die Höhe eines solchen Motors unbekannt, bis er das nächste Mal eine Höhe anfährt.
+- Werden die Lamellen verstellt, während die Jalousie noch fährt, fährt sie weiter und dreht die Lamellen am Ziel.
+- Was bei den Lamellen 0 % und 100 % heißt, bestimmt der Motor. Am Wandschalter „Smoove UNO io“ ist 100 % außen geschlossen und 0 % das Ende des
+  eingelernten Drehwinkels. Je nach Jalousie stehen die Lamellen dort waagerecht oder sind nach innen geschlossen, dann liegt waagerecht dazwischen.
 - Kommt von TaHoma keine Rückmeldung zu einem Befehl, fragt nsgHomeControl selbst nach. Spätestens nach zwei Minuten steht im Verlauf „Unklar“.
 - Die Taste **my** fährt die Stellung an, die sich der Motor gemerkt hat. Neu festlegen können sie Administratoren auf der Seite des Geräts.
 - Dort stehen unter „Rohdaten“ auch die unveränderten Werte des Herstellers. Das Protokoll des Containers zeigt sie mit Uhrzeit.
