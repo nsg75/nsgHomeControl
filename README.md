@@ -3,18 +3,41 @@
 Jalousien, Rollläden und Klimaanlage an einer Stelle bedienen. Eine App für MatOS: sieht aus und verhält sich wie die Mat-Apps
 (MatUi, MatPlatform), Anmeldung über MatIdentity.
 
-## Was es kann (Stufe 1)
+## Was es kann
 
 - **Übersicht** mit Wetter und amtlichen Warnungen, darunter die Geräte nach Räumen. Sie werden dort direkt bedient und zeigen laufend, was sie tun.
 - **TaHoma (Somfy)**: hoch, Stopp, runter, jede Höhe, Lamellen. Fenster, Türen und Tore bleiben absichtlich außen vor.
 - **Toshiba-Klimaanlagen**: ein und aus, Betriebsart, Zieltemperatur, Lüfter, Luftrichtung, Raum- und Außentemperatur.
 - **Demo-System** zum Ausprobieren, ohne dass sich zu Hause etwas bewegt.
 - **Alle Jalousien hoch** mit einem Knopf, zum Beispiel vor einem Sturm. Er fährt auch ausgeblendete Jalousien, aber keine Rollläden.
+- **Regeln**: Windschutz, Sonne und Hitze, Nacht oder eigene. Mehr dazu unten.
 - **Verlauf**: was wann warum passiert ist und ob es bestätigt wurde, auch Bedienung am Wandschalter. Einträge werden nach 90 Tagen gelöscht (einstellbar).
 - **Zwei Rollen**: Administratoren richten ein, Benutzer bedienen und sehen den Verlauf ohne Namen.
 
-Noch nicht: Windschutz, Gruppen, Szenen und Regeln. nsgHome fährt in Stufe 1 nichts von selbst. Der Schutz vor Sturm bleibt deine Aufgabe
-oder die eines Windsensors.
+Noch nicht: Gruppen, Szenen und Regeln für die Klimaanlage.
+
+## Regeln
+
+Jede Regel verlangt einen Zustand, und die höchste Stufe gewinnt:
+
+| Stufe | Verhalten |
+|---|---|
+| 1. Gesperrt | nichts bewegt sich, auch nicht bei Wind; endet von selbst (am Gerät einzustellen) |
+| 2. Schutz | fährt ganz hoch und geht vor Bedienung von Hand |
+| 3. Hand | nach Bedienung in der App oder am Wandschalter pausieren die Komfortregeln 4 Stunden (einstellbar) |
+| 4. Komfort | Sonne, Hitze, Nacht |
+| 5. Grundzustand | Jalousien oben, Rollläden oben oder wie vor der Regel |
+
+- Neue Regeln **beobachten** nur: Sie schreiben in den Verlauf, was sie getan hätten, bis du sie auf „Aktiv“ stellst.
+- Der **Rückblick** rechnet eine Regel mit dem Wetter der letzten Wochen oder des letzten Sommers durch, auch bevor sie gespeichert ist. Frühere
+  amtliche Warnungen kennt er nicht.
+- Jedes Gerät erklärt in der Übersicht, warum es steht, wo es steht.
+- Ohne aktiven Windschutz und ohne frische Wetterdaten fährt keine Jalousie von selbst herunter. Fehlen die Wetterdaten eine Stunde lang, fährt
+  der Schutz hoch.
+- **Nachrichten** in MatOS und per Mail kommen, wenn der Schutz auslöst, ein Gerät nicht reagiert oder ein System länger nicht erreichbar ist.
+
+**Grenze:** Ohne Windsensor kennt nsgHome nur Messwerte der nächsten Station, Vorhersage und Warnungen. Eine plötzliche Böe an deiner Fassade
+erkennt es nicht, und ohne Internet kann es nichts bewegen.
 
 ## Einstellungen
 
@@ -27,6 +50,8 @@ oder die eines Windsensors.
 | `MATIDENTITY_CLIENT_ID` | Client in MatIdentity (Standard: `nsghome`) |
 | `MATIDENTITY_CLIENT_SECRET` | sein Geheimnis |
 | `MATIDENTITY_INTERNAL_URL` | wo nsgHome MatIdentity im Docker-Netz erreicht |
+| `MATOS_NOTIFY_URL`, `MATOS_NOTIFY_TOKEN` | Benachrichtigungen in MatOS (MatOS setzt sie) |
+| `MATSMTP_*` | Nachrichten per Mail über MatSMTP |
 | `MAT_FRAME_ANCESTORS` | wer nsgHome in einem Rahmen zeigen darf (MatOS) |
 
 Mit MatIdentity: Rücksprung `/signin-oidc`, nach dem Abmelden `/signout-callback-oidc`, Back-Channel-Logout `/signout-backchannel`.
@@ -36,6 +61,7 @@ Die lokale Anmeldung bleibt unter `/Account/Login?local=1`.
 
 - An Somfy und Toshiba: die Anmeldung mit deinen Zugangsdaten und die Befehle.
 - An Open-Meteo und Bright Sky: die Lage des Ortes, auf etwa einen Kilometer gerundet. Sonst nichts, auch kein Name der App.
+  Wohin deine Fenster zeigen, bleibt hier: Den Sonnenstand rechnet nsgHome selbst.
 
 Die Zugangsdaten liegen verschlüsselt im Datenordner, der Schlüssel dazu ebenfalls dort. Das schützt eine einzeln kopierte Datenbank, nicht
 eine Kopie des ganzen Ordners.
@@ -45,7 +71,7 @@ eine Kopie des ganzen Ordners.
 | Ordner | Inhalt |
 |---|---|
 | `src/NsgHome.Connectors` | die Systeme (TaHoma, Toshiba, Demo) in gemeinsamen Begriffen, dazu die Wetterdienste; kennt die App nicht |
-| `src/NsgHome.Web` | die App: `Home/` hält die Verbindungen und den Zustand, `Pages/` die Seiten, `Platform/` die Beschreibung für MatOS |
+| `src/NsgHome.Web` | die App: `Home/` hält die Verbindungen und den Zustand, `Rules/` die Regeln (`RuleEngine` rechnet, `RuleHost` führt aus), `Pages/` die Seiten, `Platform/` die Beschreibung für MatOS |
 | `tools/NsgHome.Probe` | das Testprogramm der Vorprüfung |
 | `tests/NsgHome.Tests` | Tests mit nachgebauten Hersteller-Clouds, ohne Internet |
 

@@ -1,0 +1,50 @@
+@page
+@model NsgHome.Web.Pages.Admin.Rules.IndexModel
+@{
+    ViewData["Title"] = "Regeln";
+    ViewData["Sub"] = "Was bei Wind, Sonne, Hitze und in der Nacht von selbst passiert. Schutz geht vor Bedienung von Hand, Komfort danach.";
+    ViewData["Crumbs"] = new List<(string, string?)> { ("Regeln", null) };
+    var comfort = Model.Rules.Where(r => r.Level == RuleLevel.Comfort).ToList();
+}
+
+<div class="mat-stack">
+    <partial name="_Messages" />
+    @foreach (var gap in Model.Gaps)
+    {
+        <div class="mat-alert mat-alert--warning">@Ui.Icon("alert")<div class="mat-alert__body">@gap</div></div>
+    }
+    @if (Model.Rules.Count > 0)
+    {
+        <ul class="mat-listgroup" aria-label="Regeln">
+            @foreach (var rule in Model.Rules)
+            {
+                <li class="nsh-rule">
+                    <a class="mat-listgroup__item" href="/Admin/Rules/Edit/@rule.Id">
+                        @Ui.Icon(rule.Level == RuleLevel.Protection ? "shield" : rule.Spec.IsNight ? "moon" : "sun")
+                        <span class="mat-listgroup__text"><strong>@rule.Name</strong><small>@RuleWords.Summary(rule.Spec)</small><small>@RuleWords.Targets(rule.Spec, Model.Devices)</small></span>
+                        <span class="mat-pill @(rule.Mode switch { RuleMode.Active => "mat-pill--ok", RuleMode.Observe => "mat-pill--accent", _ => "" })">@RuleWords.Of(rule.Mode)</span>
+                    </a>
+                    @if (comfort.IndexOf(rule) > 0)
+                    {
+                        <form method="post" asp-page-handler="Up" class="nsh-inline"><input type="hidden" name="id" value="@rule.Id" /><button type="submit" class="mat-btn mat-btn--ghost mat-btn--icon" aria-label="@rule.Name vorziehen" data-tip="Vorziehen">@Ui.Icon("arrow-up")</button></form>
+                    }
+                </li>
+            }
+        </ul>
+        @if (comfort.Count > 1) { <p class="mat-hint mat-m-0">Wollen zwei Komfortregeln etwas vom selben Gerät, gewinnt die obere.</p> }
+    }
+    else
+    {
+        <div class="mat-alert mat-alert--info">@Ui.Icon("info")<div class="mat-alert__body">Fang mit dem Windschutz an: Ohne ihn fährt nsgHome keine Außenjalousie von selbst herunter. Neue Regeln beobachten zuerst nur und schreiben in den Verlauf, was sie getan hätten.</div></div>
+    }
+
+    <section class="mat-stack" aria-labelledby="templates">
+        <h2 class="nsh-room__name" id="templates">Neue Regel</h2>
+        <ul class="mat-listgroup">
+            @foreach (var template in RuleTemplates.All)
+            {
+                <li><a class="mat-listgroup__item" href="/Admin/Rules/Edit?template=@template.Id">@Ui.Icon(template.Icon)<span class="mat-listgroup__text"><strong>@template.Name</strong><small>@template.Description</small></span>@Ui.Icon("chevron-right")</a></li>
+            }
+        </ul>
+    </section>
+</div>

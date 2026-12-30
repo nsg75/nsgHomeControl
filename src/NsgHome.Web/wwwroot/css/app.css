@@ -8,7 +8,7 @@
 .nsh-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mat-space-2); }
 .nsh-inline { display: inline; margin: 0; }
 .nsh-head-actions { margin-left: auto; }
-@media (max-width: 600px) { .mat-page__head:has(.nsh-head-actions) { flex-direction: column; } .nsh-head-actions { margin-left: 0; } }
+@media (max-width: 600px) { .mat-page__head:has(.nsh-head-actions) { flex-direction: column; } .nsh-head-actions { margin-left: 0; } .nsh-head-actions > .mat-btn--ghost { order: 1; } }
 
 /* The overview: rooms one below the other, their devices side by side where there is space. */
 .nsh-place { margin: var(--mat-space-3) 0 0; font-size: var(--mat-fs-xl); }
@@ -46,3 +46,19 @@
 .nsh-room-row .mat-input { min-width: 0; }
 .nsh-hit { width: 100%; text-align: left; font: inherit; cursor: pointer; }
 .nsh-hit.is-active { background: var(--mat-accent-soft-strong); }
+
+/* The rules: why a device is where it is, and the form with its conditions. */
+.nsh-why { display: grid; gap: var(--mat-space-2); justify-items: start; padding: var(--mat-space-3); border-radius: var(--mat-radius); background: var(--mat-surface-2); font-size: var(--mat-fs-sm); }
+.nsh-why p:empty, .nsh-why [hidden] { display: none; }
+.nsh-alert-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--mat-space-2); }
+.nsh-rule { display: flex; align-items: center; padding-right: var(--mat-space-2); }
+.nsh-rule > .mat-listgroup__item { flex: 1 1 auto; min-width: 0; }
+.nsh-choices { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.nsh-condition { padding-block: var(--mat-space-4); border-bottom: 1px solid var(--mat-border); }
+.nsh-condition:first-child { padding-top: 0; }
+.nsh-conditions > .mat-hint { padding-top: var(--mat-space-4); }
+.nsh-condition__head { display: grid; gap: var(--mat-space-2) var(--mat-space-4); align-items: center; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+.nsh-condition__more { display: grid; gap: var(--mat-space-2); padding-top: var(--mat-space-3); }
+.nsh-condition:has(option[value="Off"]:checked) .nsh-condition__more { display: none; }
+.nsh-rule-form:has(input[value="Protection"]:checked) .nsh-only-comfort, .nsh-rule-form:has(input[value="Comfort"]:checked) .nsh-only-protection { display: none; }
+.nsh-review + .nsh-review { padding-top: var(--mat-space-4); border-top: 1px solid var(--mat-border); }

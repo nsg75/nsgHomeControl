@@ -73,6 +73,25 @@ public sealed class FakeVendor
     }
 }
 
+/// <summary>Takes the notifications like MatOS and keeps them.</summary>
+public sealed class NotifiedMatOs : HttpMessageHandler
+{
+    private readonly List<(string Path, JsonElement Body)> _calls = [];
+
+    public IReadOnlyList<(string Path, JsonElement Body)> Calls { get { lock (_calls) return [.. _calls]; } }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        Assert.Equal("Bearer notify-token", request.Headers.Authorization?.ToString());
+        var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)).RootElement;
+        lock (_calls) _calls.Add((request.RequestUri!.AbsolutePath, body));
+        return new HttpResponseMessage(HttpStatusCode.OK);
+    }
+
+    // The factory of the app disposes its handlers; this one is asked afterwards.
+    protected override void Dispose(bool disposing) { }
+}
+
 /// <summary>The whole app with a data folder of its own, the fake vendor and weather that never leaves the machine.</summary>
 public sealed class HomeApp : WebApplicationFactory<Program>
 {
@@ -82,13 +101,19 @@ public sealed class HomeApp : WebApplicationFactory<Program>
     public FakeVendor Vendor { get; private init; } = new();
     public bool KeepData { get; set; }
     public string Alerts { get; set; } = """{"alerts":[]}""";
+    /// <summary>What the weather service says when a place is read.</summary>
+    public string Forecast { get; set; } = """{"current":{"temperature_2m":7.6,"weather_code":61,"is_day":1,"wind_gusts_10m":31.4},"hourly":{},"daily":{}}""";
+    /// <summary>What the archive of the weather service says.</summary>
+    public string Past { get; set; } = """{"hourly":{}}""";
+    /// <summary>What MatOS was told.</summary>
+    public NotifiedMatOs MatOs { get; } = new();
 
     /// <summary>The same home after a restart.</summary>
     public async Task<HomeApp> RestartAsync()
     {
         KeepData = true;
         await DisposeAsync();
-        return new HomeApp { DataDir = DataDir, Vendor = Vendor, Alerts = Alerts };
+        return new HomeApp { DataDir = DataDir, Vendor = Vendor, Alerts = Alerts, Forecast = Forecast };
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -97,19 +122,23 @@ public sealed class HomeApp : WebApplicationFactory<Program>
         builder.UseSetting("NSGHOME_DATA_DIR", DataDir);
         builder.UseSetting("NSGHOME_ADMIN_PASSWORD", AdminPassword);
         builder.UseSetting("MAT_API_KEY", ApiKey);
+        builder.UseSetting("MATOS_NOTIFY_URL", "http://matos.test/api/notify");
+        builder.UseSetting("MATOS_NOTIFY_TOKEN", "notify-token");
         builder.ConfigureServices(services =>
         {
             services.Replace(ServiceDescriptor.Singleton<IReadOnlyList<ConnectorType>>([Vendor.Type]));
             services.Replace(ServiceDescriptor.Singleton<Func<CloudFailure, int, TimeSpan>>((_, _) => TimeSpan.FromMilliseconds(30)));
             var web = new HttpClient(new CannedWeb(new()
             {
-                ["dwd-icon"] = """{"current":{"temperature_2m":7.6,"weather_code":61,"is_day":1,"wind_gusts_10m":31.4},"hourly":{},"daily":{}}""",
+                ["dwd-icon"] = Forecast,
+                ["v1/forecast"] = Past,
                 ["alerts"] = Alerts,
                 ["current_weather"] = "{}",
                 ["search"] = """{"results":[{"name":"Musterstadt","admin1":"Berlin","latitude":52.5163,"longitude":13.3777}]}""",
             }));
             services.Replace(ServiceDescriptor.Singleton(new OpenMeteo(web)));
             services.Replace(ServiceDescriptor.Singleton(new BrightSky(web)));
+            services.AddHttpClient("notify").ConfigurePrimaryHttpMessageHandler(() => MatOs);
         });
     }
 

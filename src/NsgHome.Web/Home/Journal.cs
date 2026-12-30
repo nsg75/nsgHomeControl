@@ -3,18 +3,25 @@ using NsgHome.Web.Data;
 
 namespace NsgHome.Web.Home;
 
+/// <summary>Who or what is behind a command.</summary>
+public sealed record Origin(EntrySource Source, string? Person = null, string? Rule = null, string? Reason = null)
+{
+    public static Origin Of(string? person) => new(EntrySource.App, person);
+}
+
 /// <summary>Writes the history. Every call stands for itself (its own scope), since the runners live longer than a request.</summary>
 public sealed class Journal(IServiceScopeFactory scopes)
 {
     /// <summary>An order that goes out: one line per device. An order still running for such a device is over with it.</summary>
-    public Task SentAsync(string orderId, IReadOnlyList<Device> devices, string text, string? person, CancellationToken ct) => WithAsync(async db =>
+    public Task SentAsync(string orderId, IReadOnlyList<Device> devices, string text, Origin origin, CancellationToken ct) => WithAsync(async db =>
     {
         var ids = devices.Select(d => (int?)d.Id).ToList();
         await db.Entries.Where(e => e.Outcome == EntryOutcome.Sent && ids.Contains(e.DeviceId)).ExecuteUpdateAsync(s => s
             .SetProperty(e => e.Outcome, EntryOutcome.Replaced).SetProperty(e => e.EndedUtc, DateTime.UtcNow), ct);
         db.Entries.AddRange(devices.Select(d => new Entry
         {
-            DeviceId = d.Id, Subject = d.Name, Source = EntrySource.App, Person = person, Text = text, Outcome = EntryOutcome.Sent, OrderId = orderId,
+            DeviceId = d.Id, Subject = d.Name, Source = origin.Source, Person = origin.Person, Rule = origin.Rule, Reason = origin.Reason, Text = text,
+            Outcome = EntryOutcome.Sent, OrderId = orderId,
         }));
         await db.SaveChangesAsync(ct);
     });
@@ -51,6 +58,23 @@ public sealed class Journal(IServiceScopeFactory scopes)
     public Task NoteAsync(string subject, string text, EntryOutcome outcome, string? detail = null) => WithAsync(db =>
     {
         db.Entries.Add(new Entry { Subject = subject, Source = EntrySource.System, Text = text, Outcome = outcome, Detail = detail });
+        return db.SaveChangesAsync();
+    });
+
+    /// <summary>What a rule would have done, or something else worth knowing about a device.</summary>
+    public Task NoteAsync(Device device, Origin origin, string text, EntryOutcome outcome) => WithAsync(db =>
+    {
+        db.Entries.Add(new Entry
+        {
+            DeviceId = device.Id, Subject = device.Name, Source = origin.Source, Person = origin.Person, Rule = origin.Rule, Reason = origin.Reason, Text = text, Outcome = outcome,
+        });
+        return db.SaveChangesAsync();
+    });
+
+    /// <summary>Somebody paused the rules or let them go on.</summary>
+    public Task AutomationAsync(string text, string? person) => WithAsync(db =>
+    {
+        db.Entries.Add(new Entry { Subject = "Automatik", Source = EntrySource.App, Person = person, Text = text, Outcome = EntryOutcome.Note });
         return db.SaveChangesAsync();
     });
 

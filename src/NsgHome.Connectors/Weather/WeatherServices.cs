@@ -1,18 +1,33 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace NsgHome.Connectors.Weather;
 
 /// <summary>What the model says: now and for the coming hours.</summary>
 /// <param name="Hours">The gusts hour by hour from now on (km/h).</param>
 public sealed record Forecast(double? Temperature, int? Code, bool IsDay, double? Wind, double? Gust, double? MaxToday, double? MinToday,
-    DateTimeOffset? Sunrise, DateTimeOffset? Sunset, IReadOnlyList<(DateTimeOffset At, double Gust)> Hours);
+    DateTimeOffset? Sunrise, DateTimeOffset? Sunset, IReadOnlyList<(DateTimeOffset At, double Gust)> Hours)
+{
+    /// <summary>The sun of the last quarter of an hour.</summary>
+    public Radiation? Sun { get; init; }
+}
+
+/// <summary>The weather of an hour that is over, as the model had it. Every value counts for the hour before <paramref name="At"/>.</summary>
+public sealed record PastHour(DateTimeOffset At, double? Temperature, double? Gust, Radiation? Sun);
 
 /// <summary>What the nearest station of the DWD measured.</summary>
 public sealed record Measurement(string Station, double DistanceKm, DateTimeOffset At, double? Temperature, double? Wind, double? Gust);
 
 /// <summary>An official warning of the DWD.</summary>
-public sealed record WeatherAlert(string Id, string Event, string Headline, string? Text, string Severity, DateTimeOffset? From, DateTimeOffset? Until);
+public sealed partial record WeatherAlert(string Id, string Event, string Headline, string? Text, string Severity, DateTimeOffset? From, DateTimeOffset? Until)
+{
+    /// <summary>Warns of wind, also of the gusts a thunderstorm brings.</summary>
+    public bool IsWind => WindWords().IsMatch(Event) || WindWords().IsMatch(Headline);
+
+    [GeneratedRegex("böe|sturm|orkan|gewitter|tornado|\\bwind", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex WindWords();
+}
 
 public sealed record PlaceHit(string Name, string Region, double Latitude, double Longitude);
 
@@ -23,15 +38,18 @@ internal static class Coordinates
 }
 
 /// <summary>Open-Meteo with the DWD's ICON model (free for private use, to be named as the source; https://open-meteo.com).</summary>
-public sealed class OpenMeteo(HttpClient http, Uri? forecast = null, Uri? search = null)
+public sealed class OpenMeteo(HttpClient http, Uri? forecast = null, Uri? search = null, Uri? past = null)
 {
+    private const string Sun = "shortwave_radiation,direct_normal_irradiance,diffuse_radiation";
+
+    private readonly Uri _past = past ?? new Uri("https://historical-forecast-api.open-meteo.com/v1/forecast");
     private readonly Uri _forecast = forecast ?? new Uri("https://api.open-meteo.com/v1/dwd-icon");
     private readonly Uri _search = search ?? new Uri("https://geocoding-api.open-meteo.com/v1/search");
 
     public async Task<Forecast> GetForecastAsync(double latitude, double longitude, DateTimeOffset now, CancellationToken ct)
     {
         var json = await Web.GetAsync(http, new Uri(_forecast, $"?latitude={Coordinates.Rounded(latitude)}&longitude={Coordinates.Rounded(longitude)}"
-            + "&current=temperature_2m,weather_code,is_day,wind_speed_10m,wind_gusts_10m&hourly=wind_gusts_10m"
+            + "&current=temperature_2m,weather_code,is_day,wind_speed_10m,wind_gusts_10m," + Sun + "&hourly=wind_gusts_10m"
             + "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&timeformat=unixtime&forecast_days=2"), "Open-Meteo", ct);
         var current = json.Get("current") ?? throw Web.Strange("Open-Meteo");
         var daily = json.Get("daily") ?? default;
@@ -42,7 +60,25 @@ public sealed class OpenMeteo(HttpClient http, Uri? forecast = null, Uri? search
             .Where(h => h.At is { } at && h.Gust is not null && at > now && at <= now.AddHours(24)).Select(h => (h.At!.Value, h.Gust!.Value)).ToList();
         return new Forecast(current.Number("temperature_2m"), (int?)current.Number("weather_code"), current.Number("is_day") != 0,
             current.Number("wind_speed_10m"), current.Number("wind_gusts_10m"), First(daily, "temperature_2m_max"), First(daily, "temperature_2m_min"),
-            FirstTime(daily, "sunrise"), FirstTime(daily, "sunset"), hours);
+            FirstTime(daily, "sunrise"), FirstTime(daily, "sunset"), hours)
+        {
+            Sun = current.Number("direct_normal_irradiance") is { } direct && current.Number("diffuse_radiation") is { } diffuse
+                && current.Number("shortwave_radiation") is { } global ? new Radiation(direct, diffuse, global) : null,
+        };
+    }
+
+    /// <summary>What the model said hour by hour in the past, both days included.</summary>
+    public async Task<IReadOnlyList<PastHour>> GetPastAsync(double latitude, double longitude, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var json = await Web.GetAsync(http, new Uri(_past, $"?latitude={Coordinates.Rounded(latitude)}&longitude={Coordinates.Rounded(longitude)}"
+            + $"&start_date={from:yyyy-MM-dd}&end_date={to:yyyy-MM-dd}&hourly=temperature_2m,wind_gusts_10m,{Sun}&models=icon_seamless&timezone=auto&timeformat=unixtime"), "Open-Meteo", ct);
+        var hourly = json.Get("hourly") ?? throw Web.Strange("Open-Meteo");
+        double?[] Column(string name) => [.. hourly.Get(name).Items().Select(e => Web.Number(e))];
+        var (temperature, gust, direct, diffuse, global) = (Column("temperature_2m"), Column("wind_gusts_10m"), Column("direct_normal_irradiance"),
+            Column("diffuse_radiation"), Column("shortwave_radiation"));
+        static double? At(double?[] column, int i) => i < column.Length ? column[i] : null;
+        return [.. hourly.Get("time").Items().Select((t, i) => (At: Web.Unix(t), i)).Where(h => h.At is not null).Select(h => new PastHour(h.At!.Value,
+            At(temperature, h.i), At(gust, h.i), At(direct, h.i) is { } a && At(diffuse, h.i) is { } b && At(global, h.i) is { } c ? new Radiation(a, b, c) : null))];
     }
 
     /// <summary>Places in Germany by name or postal code (the warnings come from the DWD, so nothing else makes sense).</summary>

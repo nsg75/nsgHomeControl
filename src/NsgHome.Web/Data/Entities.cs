@@ -1,4 +1,6 @@
 using NsgHome.Connectors;
+using NsgHome.Web.Home;
+using NsgHome.Web.Rules;
 
 namespace NsgHome.Web.Data;
 
@@ -44,6 +46,26 @@ public sealed class HomeSettings
     public int Id { get; set; } = 1;
     /// <summary>The history tells when somebody is at home: it is deleted after this many days.</summary>
     public int KeepDays { get; set; } = 90;
+    /// <summary>For so many hours the comfort rules leave a device alone that somebody operated; null: four.</summary>
+    public int? HandHours { get; set; }
+    /// <summary>Until then all comfort rules rest. The year 9999: until somebody switches them on again.</summary>
+    public DateTime? PausedUntilUtc { get; set; }
+}
+
+/// <summary>A rule: when the weather is so, devices shall be like that. What it says in detail is in <see cref="Spec"/>.</summary>
+public sealed class Rule
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public RuleLevel Level { get; set; }
+    public RuleMode Mode { get; set; }
+    /// <summary>The rank among rules of the same level: the lowest number wins.</summary>
+    public int Rank { get; set; }
+    /// <summary>The <see cref="RuleSpec"/> as JSON.</summary>
+    public string Spec { get; set; } = "{}";
+    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+
+    public HomeRule Read() => new(Id, Name, Level, Mode, HomeJson.Read<RuleSpec>(Spec));
 }
 
 /// <summary>A place: where the devices are and which weather counts for them.</summary>
@@ -99,6 +121,16 @@ public sealed class Device
     public bool Hidden { get; set; }
     /// <summary>The system does not list it any more.</summary>
     public bool Gone { get; set; }
+    /// <summary>The direction its window faces, in degrees clockwise from north (90 = east, 180 = south).</summary>
+    public int? Facing { get; set; }
+    /// <summary>The gusts its maker allows (km/h).</summary>
+    public int? WindLimit { get; set; }
+    /// <summary>In front of a door: no rule brings it down, so nobody is locked out.</summary>
+    public bool NeverDown { get; set; }
+    /// <summary>Until then nothing moves it: window cleaners, craftsmen.</summary>
+    public DateTime? LockedUntilUtc { get; set; }
+    /// <summary>How far the rules are with this device, as JSON (<see cref="DeviceMemory"/>).</summary>
+    public string? Automation { get; set; }
     /// <summary>What it can do and its last known state, as JSON: shown until the system is connected again.</summary>
     public string Features { get; set; } = "{}";
     public string State { get; set; } = "{}";
@@ -116,6 +148,8 @@ public enum EntrySource
     Outside = 1,
     /// <summary>nsgHome itself: an outage, a connection that is back.</summary>
     System = 2,
+    /// <summary>A rule.</summary>
+    Rule = 3,
 }
 
 public enum EntryOutcome
@@ -132,6 +166,8 @@ public enum EntryOutcome
     Note = 5,
     /// <summary>A note about something that went wrong.</summary>
     Problem = 6,
+    /// <summary>Only what a rule would have done.</summary>
+    Observed = 7,
 }
 
 /// <summary>A line of the history: what happened when, why, and how it ended.</summary>
@@ -147,6 +183,9 @@ public sealed class Entry
     public EntrySource Source { get; set; }
     /// <summary>Who it was, for administrators only.</summary>
     public string? Person { get; set; }
+    /// <summary>The name of the rule at that time, and why it acted.</summary>
+    public string? Rule { get; set; }
+    public string? Reason { get; set; }
     public string Text { get; set; } = string.Empty;
     public EntryOutcome Outcome { get; set; }
     public string? Detail { get; set; }

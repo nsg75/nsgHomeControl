@@ -40,7 +40,7 @@ public static class Words
 
     public static string Of(EntrySource source) => source switch
     {
-        EntrySource.App => "In nsgHome", EntrySource.Outside => "Wandschalter oder Hersteller-App", _ => "nsgHome selbst",
+        EntrySource.App => "In nsgHome", EntrySource.Outside => "Wandschalter oder Hersteller-App", EntrySource.Rule => "Regel", _ => "nsgHome selbst",
     };
 
     /// <summary>What a device can do, for the administrator.</summary>
@@ -98,9 +98,22 @@ public static class Words
         }
 
         if (!can.UpDown && !can.Position) return "";
-        var place = state.Position switch { null => can.Reports ? "Position unbekannt" : "Meldet keine Position", 0 => "Oben", 100 => "Unten", var p => $"{p} % unten" };
+        var place = state.Position switch { null => can.Reports ? "Position unbekannt" : "Meldet keine Position", var p => Place(p.Value) };
         return can.Slats && state.Slats is { } slats && state.Position is > 0 ? $"{place}, Lamellen {slats} %" : place;
     }
+
+    /// <summary>Where something is: "Oben", "Unten", "70 % unten".</summary>
+    public static string Place(int position) => position switch { 0 => "Oben", 100 => "Unten", _ => $"{position} % unten" };
+
+    /// <summary>"a", "a und b", "a, b und c".</summary>
+    public static string List(IEnumerable<string> parts)
+    {
+        var all = parts.Where(p => p.Length > 0).Distinct().ToList();
+        return all.Count < 2 ? string.Concat(all) : string.Join(", ", all.SkipLast(1)) + " und " + all[^1];
+    }
+
+    /// <summary>The DWD shouts: "SCHWERE STURMBÖEN" becomes "Schwere Sturmböen".</summary>
+    public static string Warning(string name) => name.Any(char.IsLower) ? name : Infrastructure.Ui.De.TextInfo.ToTitleCase(name.ToLower(Infrastructure.Ui.De));
 
     private static T? Changed<T>(T? before, T? now) where T : struct => before is not null && now is not null && !before.Equals(now) ? now : null;
 

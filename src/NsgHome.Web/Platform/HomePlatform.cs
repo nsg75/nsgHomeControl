@@ -34,6 +34,8 @@ public sealed class HomePlatform(AppDbContext db, HomeState state, AppPaths path
         o.Role("admin", o.T("Administrator", "Administrator"));
         o.Role("user", o.T("Benutzer", "User"));
         o.Consumes("identity.oidc", optional: true, label: o.T("Anmeldung", "Sign-in"));
+        o.Consumes("mail.smtp", optional: true, label: o.T("Nachrichten per Mail", "Messages by mail"));
+        o.Consumes("notify", optional: true, label: o.T("Benachrichtigungen", "Notifications"));
         o.Launcher(AppId, "nsgHome", "/icon.svg", "/");
     }
 

@@ -20,6 +20,14 @@
             <span class="mat-muted" data-climate>@Model.Now.Climate</span>
             <span class="mat-muted" data-note>@Model.Now.Note</span>
         </div>
+        @if (can.UpDown || can.Position)
+        {
+            <div class="nsh-why" data-rules hidden>
+                <p class="mat-m-0" data-why></p>
+                <p class="mat-m-0" data-observed-row><span class="mat-pill mat-pill--accent">Beobachtet</span> <span data-observed></span></p>
+                <button type="button" class="mat-btn mat-btn--ghost mat-btn--sm" data-resume>@Ui.Icon("play")<span>Automatik fortsetzen</span></button>
+            </div>
+        }
 
         @if (can.UpDown || can.Stop)
         {

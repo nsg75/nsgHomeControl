@@ -9,6 +9,9 @@ public sealed record WeatherReport(DateTimeOffset At, Forecast? Forecast, Measur
     /// <summary>A measurement older than this says nothing about now.</summary>
     public static readonly TimeSpan MeasurementAge = TimeSpan.FromMinutes(90);
 
+    /// <summary>When the forecast was read; one that is half an hour old is better than none.</summary>
+    public DateTimeOffset? ForecastRead { get; init; }
+
     /// <summary>When the warnings were read; they are kept for a while when the service does not answer.</summary>
     public DateTimeOffset? AlertsRead { get; init; }
 
@@ -27,13 +30,14 @@ public sealed record WeatherReport(DateTimeOffset At, Forecast? Forecast, Measur
     public IReadOnlyList<WeatherAlert> AlertsAt(DateTimeOffset now) => [.. (Alerts ?? []).Where(a => a.Until is null || a.Until > now).OrderBy(a => a.From)];
 
     /// <summary>
-    /// Takes over what a service still said a moment ago when it does not answer this time, for at most two hours: a warning must not vanish
-    /// because a request failed.
+    /// Takes over what a service still said a moment ago when it does not answer this time: the forecast for half an hour, a warning for two
+    /// hours, since it must not vanish because a request failed.
     /// </summary>
     public WeatherReport FillFrom(WeatherReport? before)
     {
         if (before is null) return this;
         var filled = this with { Measurement = Measurement ?? before.Measurement };
+        if (Forecast is null && At - before.ForecastRead <= TimeSpan.FromMinutes(30)) filled = filled with { Forecast = before.Forecast, ForecastRead = before.ForecastRead };
         return Alerts is null && At - before.AlertsRead <= TimeSpan.FromHours(2) ? filled with { Alerts = before.Alerts, AlertsRead = before.AlertsRead } : filled;
     }
 

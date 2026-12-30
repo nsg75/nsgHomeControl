@@ -54,6 +54,7 @@ public static class Ui
             EntryOutcome.Replaced => ("", "Abgelöst"),
             EntryOutcome.Unknown => ("mat-pill--warn", "Unklar"),
             EntryOutcome.Problem => ("mat-pill--error", "Störung"),
+            EntryOutcome.Observed => ("mat-pill--accent", "Beobachtet"),
             _ => ("", ""),
         };
         return text.Length == 0 ? HtmlString.Empty : new HtmlString($"<span class=\"mat-pill {css}\">{HtmlEncoder.Default.Encode(text)}</span>");

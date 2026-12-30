@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.Channels;
 using NsgHome.Connectors;
 using NsgHome.Connectors.Weather;
 
@@ -9,7 +10,18 @@ namespace NsgHome.Web.Home;
 /// <summary>What is known about a device right now.</summary>
 /// <param name="AtUtc">When it last said something.</param>
 /// <param name="OrderId">The order it is working on.</param>
-public sealed record LiveDevice(DeviceState State, bool Available, DateTime? AtUtc, string? OrderId);
+public sealed record LiveDevice(DeviceState State, bool Available, DateTime? AtUtc, string? OrderId)
+{
+    /// <summary>When its last order was over, and whether it was carried out.</summary>
+    public (DateTime AtUtc, bool Well)? Ended { get; init; }
+}
+
+/// <summary>What the rules want of a device, in words for the overview.</summary>
+/// <param name="Observed">What the rules that only observe would do; null when that is the same or there are none.</param>
+/// <param name="Protected">Why it must stay up; null when it may be operated.</param>
+/// <param name="Locked">Nothing may move it at all.</param>
+/// <param name="ByHand">The rules wait because somebody operated it.</param>
+public sealed record DeviceRules(string? Why, string? Observed, string? Protected, bool Locked, bool ByHand);
 
 public enum SystemPhase
 {
@@ -29,10 +41,49 @@ public sealed class HomeState
     private readonly ConcurrentDictionary<int, LiveDevice> _devices = new();
     private readonly ConcurrentDictionary<int, SystemStatus> _systems = new();
     private readonly ConcurrentDictionary<int, WeatherReport> _weather = new();
+    private readonly ConcurrentDictionary<int, DateTime> _hands = new();
+    private readonly Channel<bool> _changed = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
+    private volatile IReadOnlyDictionary<int, DeviceRules> _rules = new Dictionary<int, DeviceRules>();
 
     public LiveDevice? Device(int id) => _devices.GetValueOrDefault(id);
     public SystemStatus? System(int id) => _systems.GetValueOrDefault(id);
     public WeatherReport? Weather(int placeId) => _weather.GetValueOrDefault(placeId);
+    public DeviceRules? Rules(int deviceId) => _rules.GetValueOrDefault(deviceId);
+
+    public void Set(IReadOnlyDictionary<int, DeviceRules> rules) => _rules = rules;
+
+    /// <summary>Something the rules may care about is different now.</summary>
+    public void Signal() => _changed.Writer.TryWrite(true);
+
+    /// <summary>Waits for a <see cref="Signal"/>, but no longer than <paramref name="limit"/>.</summary>
+    public async Task ChangedAsync(TimeSpan limit, CancellationToken ct)
+    {
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        wait.CancelAfter(limit);
+        try
+        {
+            await _changed.Reader.ReadAsync(wait.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // Nothing has changed; the time alone goes on.
+        }
+    }
+
+    /// <summary>A person operated the device: here, at the wall switch or in the vendor's app.</summary>
+    public void Hand(int deviceId)
+    {
+        _hands[deviceId] = DateTime.UtcNow;
+        Signal();
+    }
+
+    /// <summary>Hands over who was operated since the last time.</summary>
+    public IReadOnlyDictionary<int, DateTime> TakeHands()
+    {
+        var taken = new Dictionary<int, DateTime>();
+        foreach (var id in _hands.Keys) if (_hands.TryRemove(id, out var at)) taken[id] = at;
+        return taken;
+    }
 
     public void Set(int deviceId, LiveDevice device) => _devices[deviceId] = device;
 
@@ -52,11 +103,28 @@ public sealed class HomeState
             before = old;
             return old with { State = now, Available = available, AtUtc = DateTime.UtcNow };
         });
+        if (before?.State != now || before.Available != available) Signal();
         return before;
     }
 
-    public void Set(int systemId, SystemStatus status) => _systems[systemId] = status;
-    public void Set(int placeId, WeatherReport report) => _weather[placeId] = report;
+    public void Set(int systemId, SystemStatus status)
+    {
+        _systems[systemId] = status;
+        Signal();
+    }
+
+    public void Set(int placeId, WeatherReport report)
+    {
+        _weather[placeId] = report;
+        Signal();
+    }
+
+    /// <summary>The order a device worked on is over.</summary>
+    public void End(int deviceId, string? orderId, bool well)
+    {
+        Update(deviceId, d => d.OrderId is null || orderId is not null && d.OrderId != orderId ? d : d with { OrderId = null, Ended = (DateTime.UtcNow, well) });
+        Signal();
+    }
 
     /// <summary>Changes what is known about a device, if anything is.</summary>
     public void Update(int deviceId, Func<LiveDevice, LiveDevice> change)
@@ -81,8 +149,9 @@ public static class HomeJson
     public static string Write<T>(T value) => JsonSerializer.Serialize(value, Options);
 
     /// <summary>Reads what an earlier version wrote; what cannot be read counts as nothing known.</summary>
-    public static T Read<T>(string json) where T : new()
+    public static T Read<T>(string? json) where T : new()
     {
+        if (string.IsNullOrEmpty(json)) return new T();
         try
         {
             return JsonSerializer.Deserialize<T>(json, Options) ?? new T();

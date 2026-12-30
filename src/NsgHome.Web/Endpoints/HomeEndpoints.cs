@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using NsgHome.Connectors;
 using NsgHome.Web.Data;
 using NsgHome.Web.Home;
+using NsgHome.Web.Rules;
 
 namespace NsgHome.Web.Endpoints;
 
@@ -37,7 +38,7 @@ public static class HomeEndpoints
             return await next(context);
         });
 
-        commands.MapPost("/devices/{id:int}", async (int id, HttpContext http, SystemHost systems, CancellationToken ct) =>
+        commands.MapPost("/devices/{id:int}", async (int id, HttpContext http, SystemHost systems, HomeState state, CancellationToken ct) =>
         {
             DeviceCommand? command;
             try
@@ -50,15 +51,41 @@ public static class HomeEndpoints
             }
 
             if (command is null) return Refused("Diesen Befehl versteht nsgHome nicht.");
-            return Answer(await systems.SendAsync([id], command, Person(http.User), ct));
+            // Up is always allowed under protection, but not for a locked device. Stop works whatever happens.
+            if (state.Rules(id) is { Protected: { } reason } rules && !command.Stop && (rules.Locked || command.Position is not 0)) return Refused(reason);
+            return Answer(await systems.SendAsync([id], command, Origin.Of(Person(http.User)), ct));
+        });
+
+        // The rules take a device over again that somebody had operated.
+        commands.MapPost("/devices/{id:int}/resume", async (int id, RuleHost rules, CancellationToken ct) =>
+        {
+            await rules.ResumeAsync(id, ct);
+            return Results.NoContent();
+        });
+
+        // Everyone may let the comfort rules rest; protection goes on.
+        commands.MapPost("/automation/{hours:int:range(0,72)}", async (int hours, HttpContext http, RuleHost rules, CancellationToken ct) =>
+        {
+            await rules.PauseAsync(hours == 0 ? null : DateTime.UtcNow.AddHours(hours), Person(http.User), ct);
+            return Results.NoContent();
+        });
+
+        commands.MapPost("/automation/off", async (HttpContext http, RuleHost rules, CancellationToken ct) =>
+        {
+            await rules.PauseAsync(new DateTime(9999, 1, 1, 0, 0, 0, DateTimeKind.Utc), Person(http.User), ct);
+            return Results.NoContent();
         });
 
         commands.MapPost("/blinds/up", async (HttpContext http, AppDbContext db, SystemHost systems, CancellationToken ct) =>
         {
             // Also the hidden ones: this is what one presses when the wind comes up.
-            var blinds = (await db.Devices.AsNoTracking().Where(d => !d.Gone).ToListAsync(ct)).Where(d => d.Kind == DeviceKind.Blind).Select(d => d.Id).ToList();
+            var blinds = (await db.Devices.AsNoTracking().Where(d => !d.Gone).ToListAsync(ct)).Where(d => d.Kind == DeviceKind.Blind).ToList();
             if (blinds.Count == 0) return Refused("Es gibt keine Jalousien.");
-            return Answer(await systems.SendAsync(blinds, new DeviceCommand { Position = 0 }, Person(http.User), ct));
+            // Somebody may be standing on a ladder in front of a locked one.
+            var free = blinds.Where(d => !(d.LockedUntilUtc > DateTime.UtcNow)).ToList();
+            if (free.Count == 0) return Refused("Alle Jalousien sind gesperrt.");
+            var problem = await systems.SendAsync([.. free.Select(d => d.Id)], new DeviceCommand { Position = 0 }, Origin.Of(Person(http.User)), ct);
+            return Answer(problem ?? (free.Count < blinds.Count ? $"Gesperrt und nicht gefahren: {Words.List(blinds.Except(free).Select(d => d.Name))}." : null));
         });
     }
 

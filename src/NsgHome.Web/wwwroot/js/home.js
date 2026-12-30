@@ -38,6 +38,14 @@
     text(this.find('note'), now.note);
     this.find('busy').hidden = !now.busy;
     this.el.classList.toggle('is-off', !now.ready);
+    var rules = this.find('rules');
+    if (rules) {
+      rules.hidden = !(now.why || now.observed);
+      text(this.find('why'), now.why);
+      text(this.find('observed'), now.observed);
+      this.find('observed-row').hidden = !now.observed;
+      this.find('resume').hidden = !now.byHand;
+    }
 
     this.range('position', now);
     this.range('slats', now);
@@ -90,6 +98,10 @@
   Card.prototype.bind = function () {
     var card = this;
     this.el.addEventListener('click', function (e) {
+      if (e.target.closest('[data-resume]')) {
+        post('/home/devices/' + card.id + '/resume').then(function (problem) { if (problem) { MatUi.toast(problem, { tone: 'danger' }); } }).then(soon);
+        return;
+      }
       var button = e.target.closest('[data-send],[data-mode]');
       if (!button || button.disabled) { return; }
       if (button.hasAttribute('data-send')) {
@@ -236,6 +248,16 @@
       });
     });
   }
+
+  // Pausing the rules: from the menu above, going on from the notice.
+  document.addEventListener('click', function (e) {
+    var button = e.target.closest('[data-automation]');
+    if (!button) { return; }
+    var hours = button.getAttribute('data-automation');
+    post('/home/automation/' + hours).then(function (problem) {
+      MatUi.toast(problem || (hours === '0' ? 'Die Automatik läuft wieder.' : 'Die Automatik ist pausiert.'), { tone: problem ? 'danger' : 'success' });
+    }).then(soon);
+  });
 
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { read(); } });
   timer = setTimeout(read, 1000);

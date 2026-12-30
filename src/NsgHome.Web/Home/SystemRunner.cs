@@ -88,7 +88,7 @@ public sealed class SystemRunner(int systemId, IReadOnlyList<ConnectorType> type
             }
 
             await journal.ForgottenAsync(systemId, "Die Verbindung brach ab, bevor eine Antwort kam.");
-            foreach (var device in _devices.Values) state.Update(device.Id, d => d with { OrderId = null });
+            foreach (var device in _devices.Values) state.End(device.Id, null, well: false);
 
             if (connected is { } since && DateTime.UtcNow - since > TimeSpan.FromMinutes(5)) attempt = 0;
             logger.LogWarning("System {Id} is not connected ({Failure}, attempt {Attempt}): {Message}", systemId, failure.Failure, attempt + 1, failure.Message);
@@ -123,7 +123,7 @@ public sealed class SystemRunner(int systemId, IReadOnlyList<ConnectorType> type
     }
 
     /// <summary>Sends a command to devices of this system; answers what went wrong, or null.</summary>
-    public async Task<string?> SendAsync(IReadOnlyList<Device> devices, DeviceCommand command, string? person, CancellationToken ct)
+    public async Task<string?> SendAsync(IReadOnlyList<Device> devices, DeviceCommand command, Origin origin, CancellationToken ct)
     {
         await _sending.WaitAsync(ct);
         try
@@ -131,7 +131,7 @@ public sealed class SystemRunner(int systemId, IReadOnlyList<ConnectorType> type
             if (_connector is not { } connector) return $"{_name} ist gerade nicht verbunden. Der Befehl wurde nicht gesendet.";
             var order = new Order(Guid.NewGuid().ToString("N"), [.. devices.Select(d => new DeviceOrder(d.Key, command))]);
             // First written down, then sent: the answer may come at once.
-            await journal.SentAsync(order.Id, devices, Words.Of(command), person, ct);
+            await journal.SentAsync(order.Id, devices, Words.Of(command), origin, ct);
             foreach (var device in devices) state.Update(device.Id, d => d with { OrderId = order.Id });
             try
             {
@@ -184,7 +184,7 @@ public sealed class SystemRunner(int systemId, IReadOnlyList<ConnectorType> type
         foreach (var device in _devices.Values.Where(d => state.Device(d.Id)?.OrderId == orderId))
         {
             lock (_echoUntil) _echoUntil[device.Id] = DateTime.UtcNow + Echo;
-            state.Update(device.Id, d => d.OrderId == orderId ? d with { OrderId = null } : d);
+            state.End(device.Id, orderId, outcome == EntryOutcome.Done);
         }
 
         await journal.EndedAsync(orderId, outcome, detail);
@@ -248,6 +248,7 @@ public sealed class SystemRunner(int systemId, IReadOnlyList<ConnectorType> type
         // The name may have been changed since the list was read.
         var id = await journal.OutsideAsync(goesOn ? last.EntryId : null, await CurrentAsync(device), text);
         _outside[device.Id] = (id, goesOn ? last.Before : before, DateTime.UtcNow);
+        state.Hand(device.Id);
     }
 
     private async Task<Device> CurrentAsync(Device device)

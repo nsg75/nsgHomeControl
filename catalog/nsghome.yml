@@ -4,7 +4,7 @@ x-matos:
   id: nsghome
   name: nsgHome
   tagline: Zuhause bedienen
-  description: Jalousien, Rollläden und Klimaanlage an einer Stelle bedienen, mit Wetter und amtlichen Warnungen. Angebunden sind TaHoma (Somfy) und Toshiba, dazu ein Demo-System zum Ausprobieren.
+  description: Jalousien, Rollläden und Klimaanlage an einer Stelle bedienen, mit Wetter und amtlichen Warnungen. Regeln fahren Jalousien bei Wind hoch und beschatten bei Sonne und Hitze. Angebunden sind TaHoma (Somfy) und Toshiba, dazu ein Demo-System zum Ausprobieren.
   category: Tools
   role: app
   state: beta
@@ -15,6 +15,10 @@ x-matos:
   platform: true
   consumes:
     - capability: identity.oidc   # the sign-in through MatIdentity (MATIDENTITY_*)
+    - capability: mail.smtp       # messages by mail (MATSMTP_*)
+      params:
+        sender: nsghome
+    - capability: notify          # messages in MatOS (MATOS_NOTIFY_*)
   ui:
     service: web
     port: 8080
@@ -35,6 +39,7 @@ x-matos:
     - Nur über MatIdentity freigeben, nie öffentlich. Wer hier hineinkommt, bedient dein Haus und sieht am Verlauf, wann jemand da ist.
     - Die erste Person, die sich über MatIdentity anmeldet, wird Administrator, alle weiteren werden Benutzer. Melde dich also zuerst selbst an.
     - Danach unter Orte und Räume den Ort eintragen und unter Systeme die Konten von Somfy und Toshiba verbinden.
+    - Unter Regeln zuerst den Windschutz anlegen. Neue Regeln beobachten nur, bis du sie auf Aktiv stellst. Eine plötzliche Böe an deiner Fassade erkennt nsgHome ohne Windsensor nicht.
     - Alles liegt im Volume nsghome-data (/data) – Datenbank, verschlüsselte Zugangsdaten und die Schlüssel dazu; sichere es.
     - Die lokale Anmeldung bleibt unter /Account/Login?local=1, auch wenn MatIdentity nicht erreichbar ist.
   credentials:

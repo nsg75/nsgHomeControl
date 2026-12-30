@@ -7,23 +7,32 @@ using NsgHome.Web.Home;
 
 namespace NsgHome.Web.Pages.Admin.Devices;
 
-/// <summary>Name, type and room of a device. An empty name and "as the system says" follow the system, also when it changes later.</summary>
+/// <summary>Name, type and room of a device and what the rules have to know about it. An empty name and "as the system says" follow the system, also when it changes later.</summary>
 public sealed class EditModel(AppDbContext db, HomeState state) : PageModel
 {
     [BindProperty] public string? Name { get; set; }
     [BindProperty] public DeviceKind? Kind { get; set; }
     [BindProperty] public int? RoomId { get; set; }
     [BindProperty] public bool Hidden { get; set; }
+    [BindProperty] public int? Facing { get; set; }
+    [BindProperty] public int? WindLimit { get; set; }
+    [BindProperty] public bool NeverDown { get; set; }
+    /// <summary>Locks it for so many hours from now; 0 ends a lock, null leaves it as it is.</summary>
+    [BindProperty] public int? LockHours { get; set; }
 
     public Device Device { get; private set; } = null!;
     public List<Place> Places { get; private set; } = [];
     public DeviceFeatures Can => HomeJson.Read<DeviceFeatures>(Device.Features);
+    /// <summary>Goes up and down, so rules can drive it.</summary>
+    public bool Drives => Can.UpDown || Can.Position;
+    public DateTime? LockedUntilUtc => Device.LockedUntilUtc > DateTime.UtcNow ? Device.LockedUntilUtc : null;
     public DateTime? LastSeenUtc => state.Device(Device.Id)?.AtUtc ?? Device.StateUtc;
 
     public async Task<IActionResult> OnGetAsync(int id, CancellationToken ct)
     {
         if (!await LoadAsync(id, ct)) return NotFound();
         (Name, Kind, RoomId, Hidden) = (Device.OwnName, Device.OwnKind, Device.RoomId, Device.Hidden);
+        (Facing, WindLimit, NeverDown) = (Device.Facing, Device.WindLimit, Device.NeverDown);
         return Page();
     }
 
@@ -33,13 +42,23 @@ public sealed class EditModel(AppDbContext db, HomeState state) : PageModel
         var name = string.IsNullOrWhiteSpace(Name) ? null : Name.Trim();
         if (name?.Length > 60) ModelState.AddModelError(nameof(Name), "Der Name darf höchstens 60 Zeichen haben.");
         if (RoomId is { } room && Places.All(p => p.Rooms.All(r => r.Id != room))) ModelState.AddModelError(nameof(RoomId), "Diesen Raum gibt es nicht mehr.");
+        if (Drives && Facing is < 0 or > 359) ModelState.AddModelError(nameof(Facing), "Diese Himmelsrichtung gibt es nicht.");
+        if (Drives && WindLimit is < 10 or > 150) ModelState.AddModelError(nameof(WindLimit), "Der Windgrenzwert muss zwischen 10 und 150 km/h liegen.");
+        if (Drives && LockHours is < 0 or > 168) ModelState.AddModelError(nameof(LockHours), "Länger als eine Woche lässt sich ein Gerät nicht sperren.");
         if (!ModelState.IsValid) return Page();
 
         Device.OwnName = name == Device.VendorName ? null : name;
         Device.OwnKind = Kind;
         Device.RoomId = RoomId;
         Device.Hidden = Hidden;
+        if (Drives)
+        {
+            (Device.Facing, Device.WindLimit, Device.NeverDown) = (Facing, WindLimit, NeverDown);
+            if (LockHours is { } hours) Device.LockedUntilUtc = hours == 0 ? null : DateTime.UtcNow.AddHours(hours);
+        }
+
         await db.SaveChangesAsync(ct);
+        state.Signal();
         TempData["Message"] = $"{Device.Name} ist gespeichert.";
         return RedirectToPage("Index");
     }

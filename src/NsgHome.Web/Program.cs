@@ -15,6 +15,7 @@ using NsgHome.Web.Endpoints;
 using NsgHome.Web.Home;
 using NsgHome.Web.Infrastructure;
 using NsgHome.Web.Platform;
+using NsgHome.Web.Rules;
 using NsgHome.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -44,6 +45,12 @@ builder.Services.AddSingleton(new BrightSky(weather));
 builder.Services.AddSingleton<WeatherHost>();
 builder.Services.AddHostedService(p => p.GetRequiredService<WeatherHost>());
 builder.Services.AddHostedService<Janitor>();
+
+// The rules and the messages about what is important.
+builder.Services.AddSingleton<Notifier>();
+builder.Services.AddSingleton<RuleHost>();
+builder.Services.AddHostedService(p => p.GetRequiredService<RuleHost>());
+builder.Services.AddSingleton<PastWeather>();
 
 // The Mat platform contract (MatDesign docs/PLATFORM.md): MAT_API_KEY, the optional MATIDENTITY_* variables and what MatOS sets
 // (MAT_FRAME_ANCESTORS, MAT_PUBLIC_URL). MatPlatform (a copy in MatPlatform/) serves /api.

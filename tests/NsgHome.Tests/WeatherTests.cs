@@ -92,4 +92,27 @@ public class WeatherTests
         var report = Report(Now) with { Alerts = [new("a", "x", "alt", null, "minor", null, Now.AddMinutes(-1)), new("b", "x", "neu", null, "minor", Now.AddHours(3), Now.AddHours(5))] };
         Assert.Equal("neu", report.AlertsAt(Now).Single().Headline);
     }
+
+    [Fact]
+    public async Task Reads_the_past_hour_by_hour()
+    {
+        var web = new CannedWeb(new() { ["v1/forecast"] = """
+            {"hourly":{"time":[1800000000,1800003600],"temperature_2m":[7.5,null],"wind_gusts_10m":[31,40.5],"shortwave_radiation":[100,200],"direct_normal_irradiance":[300,400],"diffuse_radiation":[50,null]}}
+            """ });
+        var hours = await new OpenMeteo(new HttpClient(web)).GetPastAsync(52.516274, 13.377704, new DateOnly(2027, 1, 14), new DateOnly(2027, 1, 15), CancellationToken.None);
+        Assert.Equal([new PastHour(Now, 7.5, 31, new Radiation(300, 50, 100)), new PastHour(Now.AddHours(1), null, 40.5, null)], hours);
+        Assert.Contains("latitude=52.52&longitude=13.38&start_date=2027-01-14&end_date=2027-01-15", web.Addresses.Single().Query);
+    }
+
+    [Fact]
+    public void A_forecast_is_kept_for_half_an_hour_when_the_service_is_silent()
+    {
+        var before = Report(Now, 30) with { ForecastRead = Now, AlertsRead = Now };
+        var silent = new WeatherReport(Now.AddMinutes(20), null, null, null, []);
+        Assert.Equal(30, silent.FillFrom(before).Forecast?.Gust);
+        var later = (silent with { At = Now.AddMinutes(40) }).FillFrom(before);
+        Assert.Null(later.Forecast);
+        Assert.NotNull(later.Alerts);
+        Assert.Null((silent with { At = Now.AddMinutes(130) }).FillFrom(before).Alerts);
+    }
 }

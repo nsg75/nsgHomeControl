@@ -73,7 +73,7 @@ public sealed class SystemHost(IReadOnlyList<ConnectorType> types, IServiceScope
     }
 
     /// <summary>Sends one command to one or several devices; answers what went wrong, or null. Devices of one system go out in one order.</summary>
-    public async Task<string?> SendAsync(IReadOnlyCollection<int> deviceIds, DeviceCommand command, string? person, CancellationToken ct)
+    public async Task<string?> SendAsync(IReadOnlyCollection<int> deviceIds, DeviceCommand command, Origin origin, CancellationToken ct)
     {
         List<Device> devices;
         await using (var scope = scopes.CreateAsyncScope())
@@ -88,11 +88,13 @@ public sealed class SystemHost(IReadOnlyList<ConnectorType> types, IServiceScope
             if (command.Problem(HomeJson.Read<DeviceFeatures>(device.Features)) is { } problem) return $"{device.Name}: {problem}";
         }
 
+        if (origin.Source == EntrySource.App) foreach (var device in devices) state.Hand(device.Id);
+
         var problems = await Task.WhenAll(devices.GroupBy(d => d.SystemId).Select(group =>
         {
             SystemRunner? runner;
             lock (_running) runner = _running.TryGetValue(group.Key, out var running) ? running.Runner : null;
-            return runner?.SendAsync([.. group], command, person, ct) ?? Task.FromResult<string?>("Das System ist nicht eingerichtet.");
+            return runner?.SendAsync([.. group], command, origin, ct) ?? Task.FromResult<string?>("Das System ist nicht eingerichtet.");
         }));
         return problems.OfType<string>().Distinct().ToList() is { Count: > 0 } found ? string.Join(" ", found) : null;
     }

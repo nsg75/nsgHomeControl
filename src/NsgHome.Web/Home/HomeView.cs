@@ -3,14 +3,18 @@ using NsgHome.Connectors;
 using NsgHome.Connectors.Weather;
 using NsgHome.Web.Data;
 using NsgHome.Web.Infrastructure;
+using NsgHome.Web.Rules;
 
 namespace NsgHome.Web.Home;
 
 /// <summary>A device as the overview shows it; the page asks for this every few seconds.</summary>
 /// <param name="Note">What stands in the way or is worth knowing, under the state.</param>
 /// <param name="Ready">False: it cannot be operated right now.</param>
+/// <param name="Why">What the rules want of it, and why.</param>
+/// <param name="Observed">What the rules that only observe would do.</param>
+/// <param name="ByHand">The rules wait because somebody operated it.</param>
 public sealed record DeviceView(int Id, string Status, string? Note, bool Busy, bool Ready, int? Position, int? Slats, bool? On, AcMode? Mode, int? Target,
-    FanLevel? Fan, AirFlow? Air, string? Climate);
+    FanLevel? Fan, AirFlow? Air, string? Climate, string? Why, string? Observed, bool ByHand);
 
 /// <summary>A device with what its card needs once.</summary>
 public sealed record DeviceCard(int Id, string Name, DeviceKind Kind, DeviceFeatures Can, DeviceView Now);
@@ -22,15 +26,22 @@ public sealed record PlaceCards(int? Id, string Name, WeatherReport? Weather, IR
 /// <summary>A system that does not work right now, in a sentence.</summary>
 public sealed record SystemNotice(string Name, string Text, bool Refused);
 
+/// <summary>What is worth knowing about the rules as a whole.</summary>
+/// <param name="HasComfort">There is something to pause.</param>
+/// <param name="Locked">The locked devices, each as "name bis 18:00".</param>
+public sealed record AutomationNotice(bool HasComfort, DateTime? PausedUntilUtc, IReadOnlyList<string> Locked);
+
 public sealed record Overview(IReadOnlyList<PlaceCards> Places, IReadOnlyList<SystemNotice> Notices, bool HasPlace, bool HasSystem)
 {
+    public AutomationNotice Automation { get; init; } = new(false, null, []);
+
     public IEnumerable<DeviceCard> Cards => Places.SelectMany(p => p.Rooms).SelectMany(r => r.Devices);
 
     /// <summary>Changes when a device, a name or a room does: then the page has to be built again.</summary>
     public string Layout => Stamp(string.Join('|', Places.SelectMany(p => p.Rooms.SelectMany(r => r.Devices.Select(d => $"{p.Name}/{r.Name}/{d.Id}/{d.Name}/{d.Kind}/{HomeJson.Write(d.Can)}")))));
 
     /// <summary>Changes when the weather or a notice does.</summary>
-    public string Top => Stamp(string.Join('|', Places.Select(p => $"{p.Id}{p.Weather?.At.Ticks}").Concat(Notices.Select(n => n.Name + n.Text))));
+    public string Top => Stamp(string.Join('|', Places.Select(p => $"{p.Id}{p.Weather?.At.Ticks}").Concat(Notices.Select(n => n.Name + n.Text)).Append($"{Automation.PausedUntilUtc}{string.Join(',', Automation.Locked)}")));
 
     private static string Stamp(string text) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..16];
 }
@@ -55,7 +66,12 @@ public sealed class HomeViewer(AppDbContext db, HomeState state)
             else result.Add(new PlaceCards(null, "Ohne Ort", null, [rest]));
         }
 
-        return new Overview(result, [.. systems.Select(Notice).OfType<SystemNotice>()], places.Count > 0, systems.Count > 0);
+        var paused = await db.Settings.AsNoTracking().Where(s => s.Id == 1).Select(s => s.PausedUntilUtc).FirstOrDefaultAsync(ct);
+        return new Overview(result, [.. systems.Select(Notice).OfType<SystemNotice>()], places.Count > 0, systems.Count > 0)
+        {
+            Automation = new AutomationNotice(await db.Rules.AnyAsync(r => r.Mode == RuleMode.Active && r.Level == RuleLevel.Comfort, ct), paused > DateTime.UtcNow ? paused : null,
+                [.. devices.Where(d => d.LockedUntilUtc > DateTime.UtcNow).OrderBy(d => d.Name).Select(d => $"{d.Name} bis {Ui.Moment(d.LockedUntilUtc)}")]),
+        };
     }
 
     private SystemNotice? Notice(HomeSystem system) => state.System(system.Id) switch
@@ -83,9 +99,10 @@ public sealed class HomeViewer(AppDbContext db, HomeState state)
             : now.LockedBy is { } lockedBy ? $"Gesperrt durch: {lockedBy}"
             : busy ? can.Power ? "Wird übernommen …" : "Fährt …"
             : null;
+        var rules = state.Rules(device.Id);
         var climate = string.Join(" · ", new[] { now.Indoor is { } i ? $"Raum {i} °C" : null, now.Outdoor is { } o ? $"außen {o} °C" : null }.OfType<string>());
         return new DeviceView(device.Id, Words.State(can, now), note, busy, online && live?.Available == true, now.Position, now.Slats, now.On, now.Mode, now.Target,
-            now.Fan, now.Air, climate.Length > 0 ? climate : null);
+            now.Fan, now.Air, climate.Length > 0 ? climate : null, rules?.Why, rules?.Observed, rules?.ByHand == true);
     }
 
     private static int Order(DeviceKind kind) => kind switch { DeviceKind.Blind => 0, DeviceKind.Shutter => 1, DeviceKind.AirConditioner => 2, _ => 3 };

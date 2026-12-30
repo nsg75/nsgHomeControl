@@ -11,6 +11,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Room> Rooms => Set<Room>();
     public DbSet<HomeSystem> Systems => Set<HomeSystem>();
     public DbSet<Device> Devices => Set<Device>();
+    public DbSet<Rule> Rules => Set<Rule>();
     public DbSet<Entry> Entries => Set<Entry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

@@ -8,6 +8,14 @@
 {
     <div class="mat-alert @(notice.Refused ? "mat-alert--danger" : "mat-alert--warning")">@Ui.Icon("alert")<div class="mat-alert__body"><strong>@notice.Name ist nicht verbunden.</strong> @notice.Text @if (admin) { <a href="/Admin/Systems">Zu den Systemen</a> }</div></div>
 }
+@if (Model.Automation.PausedUntilUtc is { } paused)
+{
+    <div class="mat-alert mat-alert--info">@Ui.Icon("pause")<div class="mat-alert__body nsh-alert-row"><span><strong>Die Automatik ist pausiert@(paused.Year > 9000 ? "" : " bis " + Ui.Moment(paused)).</strong> Der Windschutz läuft weiter.</span> <button type="button" class="mat-btn mat-btn--secondary mat-btn--sm" data-automation="0">Fortsetzen</button></div></div>
+}
+@if (Model.Automation.Locked.Count > 0)
+{
+    <div class="mat-alert mat-alert--warning">@Ui.Icon("lock")<div class="mat-alert__body"><strong>Gesperrt:</strong> @string.Join(", ", Model.Automation.Locked). Dort bewegt sich nichts, auch nicht bei Wind.</div></div>
+}
 @foreach (var place in Model.Places.Where(p => p.Id is not null))
 {
     var weather = place.Weather;

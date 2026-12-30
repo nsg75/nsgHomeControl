@@ -47,6 +47,7 @@ public sealed class WeatherHost(IServiceScopeFactory scopes, OpenMeteo openMeteo
         var problems = new[] { forecast.Result.Problem, measurement.Result.Problem, alerts.Result.Problem }.OfType<string>().Distinct().ToList();
         var report = new WeatherReport(now, forecast.Result.Value, measurement.Result.Value, alerts.Result.Value, problems)
         {
+            ForecastRead = forecast.Result.Value is null ? null : now,
             AlertsRead = alerts.Result.Value is null ? null : now,
         }.FillFrom(state.Weather(place.Id));
         state.Set(place.Id, report);
